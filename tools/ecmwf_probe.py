@@ -30,6 +30,20 @@ MARINE_BASE   = "https://marine-api.open-meteo.com/v1/marine"
 KMH_TO_KT     = 1.0 / 1.852
 
 SITES: dict[str, dict[str, Any]] = {
+    "pencarrow": {
+        "name": "Pencarrow Lighthouse",
+        "site_lat": -41.360, "site_lon": 174.848,
+        "marine_lat": -41.380, "marine_lon": 174.848,
+        "exposure_bearing": 205, "exposure_half_angle": 68,
+        "min_swell_diffraction": 0.25, "min_wind_shelter": 0.30,
+        "runoff_half_life_h": 42, "swell_stir_half_life_h": 26,
+        "rain_sensitivity_mm": 30,
+        "plume_from_bearing": 335, "plume_sensitivity": 0.38,
+        "catchments": [
+            {"name": "Hutt River / Harbour Outflow",  "lat": -41.130, "lon": 175.090, "weight": 0.55},
+            {"name": "Wainuiomata / Pencarrow Hills", "lat": -41.300, "lon": 174.960, "weight": 0.45},
+        ],
+    },
     "taputeranga": {
         "name": "Taputeranga / Island Bay",
         "site_lat": -41.351, "site_lon": 174.773,
@@ -307,7 +321,7 @@ def print_report(result: dict[str, Any]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="DonDive ECMWF dive forecast CLI")
-    parser.add_argument("--site", choices=list(SITES.keys()), default="taputeranga")
+    parser.add_argument("--site", choices=list(SITES.keys()), default="pencarrow")
     parser.add_argument("--all", action="store_true", help="Run all configured NZ dive sites")
     parser.add_argument("--json", metavar="FILE", help="Write full hourly scored JSON to file")
     args = parser.parse_args()

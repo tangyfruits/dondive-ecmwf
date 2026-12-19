@@ -39,6 +39,7 @@ Use the in-app **Model Lab** sliders to tune thresholds live and calibrate again
 
 ## Preconfigured Dive Sites
 
+- **Pencarrow Lighthouse** (Wellington Harbour Entrance · East — faces SSW 205°, Hutt River + Wainuiomata/Pencarrow catchments)
 - **Taputeranga / Island Bay** (Wellington South Coast — faces S 185°, Wellington South + Hutt catchments)
 - **Breaker Bay / Barrett Reef** (Wellington Harbour Entrance — faces SSE 165°, Hutt + Wainuiomata catchments; matches original `dondive` SwellMap coordinates)
 - **Tora Coast** (South Wairarapa — faces SE 125°, Awhea River + Haurangi catchments)

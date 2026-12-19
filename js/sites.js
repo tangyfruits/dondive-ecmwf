@@ -15,6 +15,31 @@
 
 export const SITES = [
   {
+    id: 'pencarrow',
+    name: 'Pencarrow Lighthouse',
+    region: 'Wellington Harbour Entrance · East',
+    siteLat: -41.360,
+    siteLon: 174.848,
+    marineLat: -41.380,
+    marineLon: 174.848,
+    exposureBearing: 205,      // Faces SSW into Cook Strait / harbour approach
+    exposureHalfAngle: 68,     // Exposed ~137°–273° (S/SW/W); sheltered in NNE/NE/E off the hills
+    minSwellDiffraction: 0.25, // Cook Strait & southerly swell wraps tightly around the headland
+    minWindShelter: 0.30,      // NE/E offshore shelter; note NW funnels down the harbour channel
+    runoffHalfLifeHours: 42,   // Direct Wellington Harbour (Hutt) & Wainuiomata runoff influence
+    swellStirHalfLifeHours: 26,
+    rainSensitivityMm: 30,     // Sensitive to Hutt River ebb-tide plume & Wainuiomata silt
+    plumeFromBearing: 335,     // Harbour outflow sweeps down from NNW past the lighthouse
+    plumeSensitivity: 0.38,
+    catchments: [
+      { name: 'Hutt River / Harbour Outflow', lat: -41.130, lon: 175.090, weight: 0.55 },
+      { name: 'Wainuiomata / Pencarrow Hills', lat: -41.300, lon: 174.960, weight: 0.45 },
+    ],
+    notes: 'Eastern headland of Wellington Harbour entrance (41.360°S, 174.848°E). Sheltered in light NE/E winds; exposed to southerly/SW swells and strong tidal flow through the entrance. Watch Hutt River outflow after heavy rain — Beacon Hill webcams look directly across at Pencarrow.',
+    swellmapUrl: 'https://www.swellmap.com/boat-forecasts/new-zealand/on-demand?lon=174.848&lat=-41.360&dataset=ECMWF',
+    webcamGroup: 'gw',
+  },
+  {
     id: 'taputeranga',
     name: 'Taputeranga / Island Bay',
     region: 'Wellington South Coast',
