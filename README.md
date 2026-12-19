@@ -1,62 +1,71 @@
-# dondive
-A single page app that tells you diving conditions — swell forecast, Wellington harbour webcams, and the Tora–Martinborough weather image.
+# DonDive · ECMWF
 
-## Running locally
+An ECMWF-powered fork of [`tangyfruits/dondive`](https://github.com/tangyfruits/dondive) focused on forecasting **whether diving conditions will be calm (low chop/surge) and clear (good underwater visibility)** using open numerical weather & marine models plus 14-day historical catchment rainfall.
+
+---
+
+## How the ECMWF Data Pipeline Works
+
+All forecasts are fetched directly via [Open-Meteo](https://open-meteo.com/) (free JSON, CC-BY 4.0, no API key required):
+
+| Signal | Model / Source | Resolution & Window | Purpose |
+|---|---|---|---|
+| **Wind & Gusts** | **ECMWF IFS HRES** (`models=ecmwf_ifs`) | 9 km · 14d past + 7d forecast | Local wind chop modulated by site directional shelter arc |
+| **Historical & Forecast Rain** | **ECMWF IFS HRES** (`models=ecmwf_ifs`) | 9 km · 14d past + 7d forecast | Sampled **inland over weighted river catchments** (not just offshore) to model sediment runoff |
+| **Total Wave State** | **ECMWF WAM** (`models=ecmwf_wam`) | 9 km · 3d past + 7d forecast | Combined significant wave height, period, and direction |
+| **Wind-Wave vs. Swell Partition** | **Météo-France MFWAM** (`models=meteofrance_wave`, forced by ECMWF IFS winds) | ~9 km · 3d past + 7d forecast | Separates short-period wind-wave chop from long-period groundswell surge |
+| **Ocean Currents, SST & Tides** | **Mercator / Météo-France Currents** (`models=meteofrance_currents`) | ~9 km · 3d past + 7d forecast | Fills ECMWF's ocean-current gap: drift speed, wave-opposing steepening, plume steering, SST, and sea level |
+
+---
+
+## Dive Scoring Model (`js/scoring.js` & `tools/ecmwf_probe.py`)
+
+Every hour is split into two transparent sub-scores (0–100) and combined with a **bottleneck-aware formula** so flat brown runoff water or crystal-clear 2.5 m chop never scores "Good":
+
+1. **Calmness (Anti-Chop & Low Surge)**
+   - **Directional wind chop:** Scales `wind_speed_10m` and `wind_gusts_10m` by the site's exposure arc (offshore winds flatten chop; onshore winds amplify it).
+   - **Short-period wind-wave steepness:** Computes deep-water steepness $H / (1.56\,T^2)$ on MFWAM wind waves.
+   - **Swell & underwater surge:** Weights directional swell height and period (long-period swell > 11 s adds reef surge).
+   - **Current drift & opposing-wave steepening:** Flags hours where ocean current opposes wave propagation direction (`> 110°`).
+
+2. **Visibility (Lagged Underwater Clarity)**
+   - **Exponentially decayed 14-day catchment rain load:** Accumulates weighted inland rainfall with a site-specific runoff half-life (e.g. 36 h for Taputeranga, 42 h for Breaker Bay / Hutt outflow, 54 h for Tora / Awhea River).
+   - **Antecedent 72-hour swell sediment stir:** Decaying wave-energy memory ($H_{\text{eff}}^2 \cdot T$) capturing seabed resuspension after recent storms.
+   - **Plume steering:** Adjusts visibility when elevated runoff coincides with ocean currents pushing harbour/river outflow onto or away from the reef.
+
+Use the in-app **Model Lab** sliders to tune thresholds live and calibrate against your own dive logs (persisted in `localStorage`), or add custom NZ dive sites with custom facing bearings and inland catchment coordinates.
+
+---
+
+## Preconfigured Dive Sites
+
+- **Taputeranga / Island Bay** (Wellington South Coast — faces S 185°, Wellington South + Hutt catchments)
+- **Breaker Bay / Barrett Reef** (Wellington Harbour Entrance — faces SSE 165°, Hutt + Wainuiomata catchments; matches original `dondive` SwellMap coordinates)
+- **Tora Coast** (South Wairarapa — faces SE 125°, Awhea River + Haurangi catchments)
+- **Makara / Boom Rock** (Wellington West Coast — faces WNW 295°, sheltered when southerlies blow out the South Coast)
+
+Live **Wellington Harbour (Beacon Hill)** and **Tora–Martinborough** webcams from upstream `dondive` are preserved at the bottom for real-time visual cross-checks.
+
+---
+
+## Running Locally
+
+### Web Dashboard
 
 ```bash
-python -m http.server 8080
+python3 -m http.server 8080
 # open http://localhost:8080
+```
+
+### Python CLI Explorer (zero dependencies)
+
+```bash
+python3 tools/ecmwf_probe.py --all
+python3 tools/ecmwf_probe.py --site tora --json tora_forecast.json
 ```
 
 ---
 
-## Webcam collector
+## Upstream Webcam Collector
 
-`collector/` is a standalone Python service that archives the 6 Beacon Hill webcam images from Greater Wellington Regional Council every 15 minutes into **Cloudflare R2** (S3-compatible object storage).
-
-### 1. Create a Cloudflare R2 bucket
-
-1. Log in to [dash.cloudflare.com](https://dash.cloudflare.com) → **R2**
-2. Create a bucket, e.g. `dondive-webcams`
-3. Go to **Manage R2 API tokens** → create a token with **Object Read & Write** on that bucket
-4. Note your **Account ID**, **Access Key ID**, and **Secret Access Key**
-
-### 2. Deploy to Railway
-
-1. Push this repo to GitHub
-2. In [railway.app](https://railway.app) → **New Project** → **Deploy from GitHub repo**
-3. Set the **Root Directory** to `collector`
-4. Add these environment variables in the Railway service settings:
-
-| Variable | Value |
-|---|---|
-| `R2_ACCOUNT_ID` | Your Cloudflare account ID |
-| `R2_ACCESS_KEY_ID` | R2 token access key |
-| `R2_SECRET_ACCESS_KEY` | R2 token secret key |
-| `R2_BUCKET` | `dondive-webcams` (or your bucket name) |
-
-No Volume needed — images go straight to R2.
-
-### 3. Stored layout
-
-Images are saved with this key pattern:
-```
-YYYY/MM-DD/HH-MM/beacon{1-6}.jpg
-```
-Example:
-```
-2026/05-07/14-30/beacon1.jpg
-2026/05-07/14-30/beacon2.jpg
-...
-2026/05-07/14-45/beacon1.jpg
-```
-
-### Running the collector locally (without R2)
-
-Without the `R2_*` environment variables set it falls back to saving files under `./data/`:
-
-```bash
-cd collector
-pip install -r requirements.txt
-python collect.py
-```
+The original `collector/` Cloudflare R2 webcam archiver from `tangyfruits/dondive` is preserved unchanged in [`collector/`](collector/).
