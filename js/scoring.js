@@ -121,11 +121,18 @@ export function scoreDataset(dataset, tuning = DEFAULT_TUNING) {
   const rainSensitivity = Math.max(10, site.rainSensitivityMm * tuning.rainSensitivityScale);
 
   let decayedRainMm = 0;
+  let decayedRiverPulse = 0;
   let decayedSwellEnergy = 0;
 
   const scoredHours = hours.map((h, idx) => {
-    // 1. Update lagged historical catchment rain load (exponential decay)
+    // 1. Update lagged historical catchment rain load (GWRC past + ECMWF forecast)
     decayedRainMm = decayedRainMm * rainDecayPerHour + (h.catchmentRainMm || 0);
+
+    // 1b. Update decaying river-discharge turbidity memory from live GWRC flow gauges
+    // Excess river discharge (0 at baseflow, 1.0 at dirtyFlow) charges the plume pulse
+    // and decays forward with the site's runoff half-life into upcoming forecast hours.
+    const hourlyFlowExcess = h.riverExcessIndex ?? 0;
+    decayedRiverPulse = Math.max(decayedRiverPulse * rainDecayPerHour, hourlyFlowExcess);
 
     // Rolling raw rainfall totals (past 24h, 72h, 7d) for human-readable diagnostics
     let rain24h = 0, rain72h = 0, rain7d = 0;
@@ -158,11 +165,12 @@ export function scoreDataset(dataset, tuning = DEFAULT_TUNING) {
     decayedSwellEnergy = decayedSwellEnergy * stirDecayPerHour + normalizedPower * (1 - stirDecayPerHour);
 
     // If we don't have marine forecast data for this older historical hour (days -14..-4),
-    // store only the rain history & atmospheric fields.
+    // store only the rain/flow history & atmospheric fields.
     if (!h.hasMarine) {
       return {
         ...h,
         rainLoadMm: +decayedRainMm.toFixed(1),
+        riverPulseIndex: +decayedRiverPulse.toFixed(2),
         rain24h: +rain24h.toFixed(1),
         rain72h: +rain72h.toFixed(1),
         rain7d: +rain7d.toFixed(1),
@@ -184,11 +192,9 @@ export function scoreDataset(dataset, tuning = DEFAULT_TUNING) {
     const wwH = (h.windWaveHeight ?? 0) * windWaveExp;
     const wwT = h.windWavePeriod ?? 4.5;
     const steep = waveSteepness(wwH, wwT);
-    // Steepness > 0.035 is noticeably choppy; 0.06+ is whitecapping mess
     const windWavePenalty = clamp(wwH * 18 + Math.max(0, (steep - 0.015) * 320), 0, 36);
 
     // Swell & underwater surge penalty (0..45 pts)
-    // Combine ECMWF WAM total height awareness with partitioned swell surge
     const ecmwfTotalEff = (h.waveHeight ?? 0) * Math.max(swellExp, 0.45);
     const surgeH = Math.max(effSwellH, ecmwfTotalEff * 0.75);
     const periodMultiplier = rawSwellT >= 11 ? 1 + (rawSwellT - 10) * 0.06 : 1.0;
@@ -197,8 +203,6 @@ export function scoreDataset(dataset, tuning = DEFAULT_TUNING) {
 
     // Ocean current drift + wind/wave-against-current stacking penalty (0..22 pts)
     const curKt = h.currentSpeedKt ?? 0;
-    // Meteorological wave/wind dir is FROM; flow direction is (dir + 180) % 360.
-    // Ocean current dir is TOWARDS. So opposing = angleDiff(flowDir, currentDir) > 120°
     let opposingFactor = 0;
     if (h.currentDir !== null && h.waveDir !== null) {
       const waveTowards = (h.waveDir + 180) % 360;
@@ -221,10 +225,26 @@ export function scoreDataset(dataset, tuning = DEFAULT_TUNING) {
       100
     );
 
-    // ── VISIBILITY SUB-SCORE (LAGGED RAIN + SWELL STIR + PLUME) ────────────
-    // Catchment rain runoff penalty (0..62 pts) — saturating curve
+    // ── VISIBILITY SUB-SCORE (LAGGED RAIN + GWRC RIVER PULSE + SWELL STIR) ──
+    // Catchment rain runoff penalty (0..62 pts)
     const rainRatio = decayedRainMm / rainSensitivity;
-    const rainRunoffPenalty = clamp(65 * (1 - Math.exp(-rainRatio * 1.15)), 0, 64);
+    const rawRainPenalty = clamp(65 * (1 - Math.exp(-rainRatio * 1.15)), 0, 64);
+
+    // GWRC river flow discharge turbidity penalty (0..58 pts)
+    const rawRiverPenalty = clamp(
+      58 * (1 - Math.exp(-(decayedRiverPulse / Math.max(0.5, tuning.rainSensitivityScale)) * 1.05)),
+      0,
+      58
+    );
+
+    // Combine rainfall load & river discharge without double-counting:
+    // if the river spiked above baseflow, it captures saturated-ground runoff directly.
+    const combinedRunoffPenalty = clamp(
+      Math.max(rawRainPenalty, rawRiverPenalty * 0.85 + rawRainPenalty * 0.25),
+      0,
+      64
+    );
+    const riverExtraPenalty = Math.max(0, combinedRunoffPenalty - rawRainPenalty);
 
     // Antecedent 72h swell sediment resuspension penalty (0..42 pts)
     const stirPenalty = clamp(
@@ -233,22 +253,22 @@ export function scoreDataset(dataset, tuning = DEFAULT_TUNING) {
       42
     );
 
-    // Plume steering modifier: if rainLoad > 3 mm and current/wind pushes harbour/river
-    // outflow toward the site, add extra turbidity penalty; if pushing away, slight bonus.
+    // Plume steering modifier: if rainLoad or riverPulse is elevated and current pushes
+    // harbour/river outflow toward the site, add extra turbidity penalty; if pushing away, bonus.
+    const effectiveRunoffSignal = Math.max(decayedRainMm, decayedRiverPulse * 28);
     let plumePenalty = 0;
-    if (decayedRainMm > 3 && site.plumeFromBearing !== undefined && h.currentDir !== null) {
-      // Current pushes plume ONTO site when current flows TOWARDS (plumeFromBearing + 180)
+    if (effectiveRunoffSignal > 3 && site.plumeFromBearing !== undefined && h.currentDir !== null) {
       const plumePushDir = (site.plumeFromBearing + 180) % 360;
-      const align = Math.cos((angleDiff(h.currentDir, plumePushDir) * Math.PI) / 180); // -1..+1
-      const rainScale = clamp(decayedRainMm / 25, 0.2, 1.0);
-      plumePenalty = clamp(align * 14 * (site.plumeSensitivity ?? 0.25) * 4 * rainScale, -6, 14);
+      const align = Math.cos((angleDiff(h.currentDir, plumePushDir) * Math.PI) / 180);
+      const scale = clamp(effectiveRunoffSignal / 25, 0.2, 1.0);
+      plumePenalty = clamp(align * 14 * (site.plumeSensitivity ?? 0.25) * 4 * scale, -6, 14);
     }
 
     // Active shallow surf agitation clouds entry visibility slightly
     const activeSurfPenalty = clamp(Math.max(0, effSwellH - 0.6) * 8 + Math.max(0, wwH - 0.5) * 6, 0, 14);
 
     const visScore = clamp(
-      Math.round(100 - (rainRunoffPenalty + stirPenalty + plumePenalty + activeSurfPenalty)),
+      Math.round(100 - (combinedRunoffPenalty + stirPenalty + plumePenalty + activeSurfPenalty)),
       0,
       100
     );
@@ -266,14 +286,23 @@ export function scoreDataset(dataset, tuning = DEFAULT_TUNING) {
     const rating = scoreRating(overall);
 
     // Build concise human-readable limiting factors
+    const rainSourceTag = dataset.gwrcMeta?.rainAvailable ? 'GWRC+ECMWF' : 'ECMWF';
     const factors = [
       { key: 'wind',    label: `Wind chop (${windShelterLabel(h.windDir, site)})`, penalty: +windChopPenalty.toFixed(1) },
       { key: 'wwave',   label: 'Short-period wind waves',                           penalty: +windWavePenalty.toFixed(1) },
       { key: 'swell',   label: 'Swell & reef surge',                                penalty: +swellSurgePenalty.toFixed(1) },
       { key: 'current', label: opposingFactor > 0.3 ? 'Current opposing waves' : 'Ocean current drift', penalty: +currentPenalty.toFixed(1) },
-      { key: 'rain',    label: `Catchment rain load (${decayedRainMm.toFixed(1)} mm decayed)`, penalty: +rainRunoffPenalty.toFixed(1) },
+      { key: 'rain',    label: `Catchment rain load (${decayedRainMm.toFixed(1)} mm · ${rainSourceTag})`, penalty: +rawRainPenalty.toFixed(1) },
       { key: 'stir',    label: '72h swell sediment stir',                           penalty: +stirPenalty.toFixed(1) },
     ];
+    if (decayedRiverPulse >= 0.08 && dataset.gwrcMeta?.flowAvailable) {
+      const pfg = dataset.gwrcMeta.primaryFlowGauge;
+      factors.push({
+        key: 'river',
+        label: `GWRC river pulse (${pfg?.label || 'River'} · idx ${decayedRiverPulse.toFixed(2)})`,
+        penalty: +(riverExtraPenalty > 0.5 ? riverExtraPenalty : rawRiverPenalty * 0.2).toFixed(1),
+      });
+    }
     if (Math.abs(plumePenalty) >= 1) {
       factors.push({
         key: 'plume',
@@ -285,6 +314,7 @@ export function scoreDataset(dataset, tuning = DEFAULT_TUNING) {
     return {
       ...h,
       rainLoadMm: +decayedRainMm.toFixed(1),
+      riverPulseIndex: +decayedRiverPulse.toFixed(2),
       rain24h: +rain24h.toFixed(1),
       rain72h: +rain72h.toFixed(1),
       rain7d: +rain7d.toFixed(1),
@@ -304,7 +334,8 @@ export function scoreDataset(dataset, tuning = DEFAULT_TUNING) {
           windWave: +windWavePenalty.toFixed(1),
           swellSurge: +swellSurgePenalty.toFixed(1),
           current: +currentPenalty.toFixed(1),
-          rainRunoff: +rainRunoffPenalty.toFixed(1),
+          rainRunoff: +combinedRunoffPenalty.toFixed(1),
+          riverPulse: +rawRiverPenalty.toFixed(1),
           swellStir: +stirPenalty.toFixed(1),
           plume: +plumePenalty.toFixed(1),
           activeSurf: +activeSurfPenalty.toFixed(1),

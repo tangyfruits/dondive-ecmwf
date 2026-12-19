@@ -58,8 +58,10 @@ const LEGENDS = {
     { color: '#f87171', label: 'Current Opposing Waves (steepening)' },
   ],
   rain: [
-    { color: '#38bdf8', label: 'Hourly Inland Catchment Rain (ECMWF IFS 9 km, bars)' },
-    { color: '#f59e0b', label: 'Decayed Catchment Runoff Load (mm, visibility driver)' },
+    { color: '#38bdf8', label: 'GWRC Live Rain Gauges (past 14d, bars)' },
+    { color: 'rgba(125, 211, 252, 0.5)', label: 'ECMWF IFS 9 km Rain Forecast (bars)' },
+    { color: '#f59e0b', label: 'Decayed Runoff Load (mm)' },
+    { color: '#34d399', label: 'GWRC River Flow (m³/s, normalized)' },
   ],
 };
 
@@ -120,7 +122,11 @@ async function selectSite(siteId, { forceRefresh = false } = {}) {
       minute: '2-digit',
       timeZone: 'Pacific/Auckland',
     });
-    $('last-updated').textContent = `Updated ${updatedStr} NZ · ECMWF 9 km`;
+    const gm = state.rawDataset.gwrcMeta;
+    const gwrcTag = gm?.available
+      ? (gm.sourceMode === 'live' ? 'GWRC Live + ECMWF 9 km' : 'GWRC Snapshot + ECMWF 9 km')
+      : 'ECMWF 9 km';
+    $('last-updated').textContent = `Updated ${updatedStr} NZ · ${gwrcTag}`;
   } catch (err) {
     $('hero-loading').classList.add('hidden');
     const eb = $('error-banner');
@@ -227,6 +233,12 @@ function renderHero() {
   $('vis-fill').style.background = meterColor(sc.vis);
   $('vis-note').textContent = `Est. ${sc.visEst.label} (${sc.visEst.band}) · ${h.rainLoadMm.toFixed(1)} mm rain load`;
 
+  const pfg = ds.gwrcMeta?.primaryFlowGauge;
+  const rainBadge = ds.gwrcMeta?.rainAvailable ? 'GWRC Live + IFS' : 'ECMWF IFS';
+  const riverSub = pfg
+    ? `${pfg.label.split(' ')[0]} ${pfg.latest.toFixed(1)} m³/s (14d pk ${pfg.peak.toFixed(0)})`
+    : `24h: ${h.rain24h.toFixed(1)} · 7d: ${h.rain7d.toFixed(1)} mm`;
+
   $('quick-metrics').innerHTML = `
     <div class="q-metric">
       <span class="q-label">Wind (ECMWF IFS)</span>
@@ -244,9 +256,9 @@ function renderHero() {
       <span class="q-sub">${h.sstC !== null ? `${h.sstC.toFixed(1)}°C SST` : ''}${h.seaLevelM !== null ? ` · Tide ${h.seaLevelM >= 0 ? '+' : ''}${h.seaLevelM.toFixed(2)}m` : ''}</span>
     </div>
     <div class="q-metric">
-      <span class="q-label">Catchment Rain (72h)</span>
-      <span class="q-value">${h.rain72h.toFixed(1)} mm</span>
-      <span class="q-sub">24h: ${h.rain24h.toFixed(1)} · 7d: ${h.rain7d.toFixed(1)} mm</span>
+      <span class="q-label">Runoff (${rainBadge})</span>
+      <span class="q-value">${h.rain72h.toFixed(1)} mm <span style="font-size:0.74rem;font-weight:500;color:var(--text-muted)">72h</span></span>
+      <span class="q-sub">${escapeHtml(riverSub)}</span>
     </div>
   `;
 
@@ -321,13 +333,17 @@ function renderChartLegend() {
   ).join('');
 
   $('chart-hint-left').textContent = state.chartMode === 'rain'
-    ? 'Full 14-day historical + 7-day forecast inland catchment rainfall (ECMWF IFS 9 km) with exponential runoff decay.'
+    ? 'Past 14d uses live GWRC tipping-bucket rain & river flow gauges; future 7d continues seamlessly with ECMWF IFS 9 km.'
     : 'Shaded bands mark night hours (20:00–06:00). Click any hour to lock the physics inspector.';
 
   if (state.scoredDataset) {
     const g = state.scoredDataset.gridMeta;
+    const gm = state.scoredDataset.gwrcMeta;
+    const flowNote = gm?.primaryFlowGauge
+      ? ` · ${gm.primaryFlowGauge.label}: ${gm.primaryFlowGauge.latest.toFixed(1)} m³/s (14d peak ${gm.primaryFlowGauge.peak.toFixed(1)})`
+      : '';
     $('chart-hint-right').textContent =
-      `IFS grid (${g.atmosLat.toFixed(2)}, ${g.atmosLon.toFixed(2)}) · WAM sea cell (${g.marineLat.toFixed(2)}, ${g.marineLon.toFixed(2)})`;
+      `IFS (${g.atmosLat.toFixed(2)}, ${g.atmosLon.toFixed(2)}) · WAM (${g.marineLat.toFixed(2)}, ${g.marineLon.toFixed(2)})${flowNote}`;
   }
 }
 
@@ -367,9 +383,23 @@ function renderInspector() {
   }
 
   const g = ds.gridMeta;
-  const catchText = h.catchmentBreakdown
-    .map(c => `${c.name}: ${c.mm.toFixed(1)} mm/h (${Math.round(c.weight * 100)}%)`)
-    .join(' · ');
+  const gm = ds.gwrcMeta;
+  const okRainGauges = (gm?.rainGauges || []).filter(r => r.ok);
+  const okFlowGauges = (gm?.flowGauges || []).filter(r => r.ok);
+
+  const gwrcRainText = okRainGauges.length > 0
+    ? `${okRainGauges.map(r => `${r.label}: ${r.sum14d.toFixed(1)} mm`).join(' · ')} (14d weighted ${gm.past14dGwrcRainSum} mm vs ECMWF ${gm.past14dEcmwfRainSum} mm)`
+    : 'Unavailable — using ECMWF IFS 9 km inland points';
+
+  const gwrcFlowRow = okFlowGauges.length > 0
+    ? `
+      <tr>
+        <td>River Flow (14d)</td>
+        <td><span class="model-tag">GWRC Hilltop Live</span></td>
+        <td>${okFlowGauges.map(f => `<span class="mono">${f.latest.toFixed(1)} m³/s</span> <span class="panel-sub">${escapeHtml(f.label)} (14d pk ${f.peak.toFixed(1)}, base ${f.baseFlow})</span>`).join(' · ')}</td>
+      </tr>
+    `
+    : '';
 
   $('provenance-body').innerHTML = `
     <tr>
@@ -383,14 +413,9 @@ function renderInspector() {
       <td class="mono">${h.ecmwfWaveHeight !== null ? `${h.ecmwfWaveHeight.toFixed(2)} m @ ${(h.wavePeriod ?? 0).toFixed(1)} s (${Math.round(h.waveDir ?? 0)}°)` : '—'}</td>
     </tr>
     <tr>
-      <td>Wind-Wave Chop</td>
-      <td><span class="model-tag">MFWAM 9 km*</span></td>
-      <td class="mono">${h.windWaveHeight !== null ? `${h.windWaveHeight.toFixed(2)} m @ ${(h.windWavePeriod ?? 0).toFixed(1)} s (${bearingToCompass(h.windWaveDir)})` : '—'}</td>
-    </tr>
-    <tr>
-      <td>Primary Swell</td>
-      <td><span class="model-tag">MFWAM 9 km*</span></td>
-      <td class="mono">${h.swellHeight !== null ? `${h.swellHeight.toFixed(2)} m @ ${(h.swellPeriod ?? 0).toFixed(1)} s (${bearingToCompass(h.swellDir)})` : '—'}</td>
+      <td>Wind-Wave / Swell</td>
+      <td><span class="model-tag">MFWAM 9 km</span></td>
+      <td class="mono">Chop ${(h.windWaveHeight ?? 0).toFixed(2)} m @ ${(h.windWavePeriod ?? 0).toFixed(1)} s · Swell ${(h.swellHeight ?? 0).toFixed(2)} m @ ${(h.swellPeriod ?? 0).toFixed(1)} s ${bearingToCompass(h.swellDir)}</td>
     </tr>
     <tr>
       <td>Ocean Current</td>
@@ -398,14 +423,15 @@ function renderInspector() {
       <td class="mono">${h.currentSpeedKt !== null ? `${h.currentSpeedKt.toFixed(2)} kt (${h.currentSpeedMs.toFixed(2)} m/s) → ${Math.round(h.currentDir ?? 0)}°` : '—'}</td>
     </tr>
     <tr>
-      <td>Catchment Rain</td>
-      <td><span class="model-tag">ECMWF IFS 9 km (14d)</span></td>
-      <td><span class="mono">${h.rainLoadMm.toFixed(1)} mm</span> load · <span class="panel-sub">${escapeHtml(catchText)}</span></td>
+      <td>Rain Gauges (14d)</td>
+      <td><span class="model-tag">${okRainGauges.length > 0 ? 'GWRC Hilltop Live' : 'ECMWF IFS 9 km'}</span></td>
+      <td><span class="mono">${h.rainLoadMm.toFixed(1)} mm</span> load · <span class="panel-sub">${escapeHtml(gwrcRainText)}</span></td>
     </tr>
+    ${gwrcFlowRow}
     <tr>
       <td>Grid Cells</td>
       <td><span class="model-tag">Open-Meteo</span></td>
-      <td class="mono">Atmos ${g.atmosLat.toFixed(2)}, ${g.atmosLon.toFixed(2)} · Sea ${g.marineLat.toFixed(2)}, ${g.marineLon.toFixed(2)}</td>
+      <td class="mono">IFS ${g.atmosLat.toFixed(2)}, ${g.atmosLon.toFixed(2)} · WAM ${g.marineLat.toFixed(2)}, ${g.marineLon.toFixed(2)}</td>
     </tr>
   `;
 }

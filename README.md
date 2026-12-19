@@ -4,15 +4,16 @@ An ECMWF-powered fork of [`tangyfruits/dondive`](https://github.com/tangyfruits/
 
 ---
 
-## How the ECMWF Data Pipeline Works
+## How the Hybrid GWRC + ECMWF Data Pipeline Works
 
-All forecasts are fetched directly via [Open-Meteo](https://open-meteo.com/) (free JSON, CC-BY 4.0, no API key required):
+All observations and forecasts are fetched directly from the browser with no API key required:
 
 | Signal | Model / Source | Resolution & Window | Purpose |
 |---|---|---|---|
-| **Wind & Gusts** | **ECMWF IFS HRES** (`models=ecmwf_ifs`) | 9 km · 14d past + 7d forecast | Local wind chop modulated by site directional shelter arc |
-| **Historical & Forecast Rain** | **ECMWF IFS HRES** (`models=ecmwf_ifs`) | 9 km · 14d past + 7d forecast | Sampled **inland over weighted river catchments** (not just offshore) to model sediment runoff |
-| **Total Wave State** | **ECMWF WAM** (`models=ecmwf_wam`) | 9 km · 3d past + 7d forecast | Combined significant wave height, period, and direction |
+| **Historical Rain (Ground Truth)** | **GWRC Hilltop Live Gauges** (`hilltop.gw.govt.nz`) | Physical tipping-bucket gauges · past 14d hourly | Real catchment rainfall (Kaitoke, Lower Hutt, Wainuiomata, Te Papa, Awhea, Karori) capturing steep mountain rain |
+| **River Discharge (Ground Truth)** | **GWRC Hilltop Live Gauges** (`hilltop.gw.govt.nz`) | Physical river flow (`m³/s`) · past 14d hourly | Hutt River (Taita Gorge) & Wainuiomata River flow pulses tracking actual dirty-water harbour/coastal plumes |
+| **Wind, Gusts & Forecast Rain** | **ECMWF IFS HRES** (`models=ecmwf_ifs` via Open-Meteo) | 9 km · 14d past + 7d forecast | Local wind chop vs. site shelter arc, plus seamless 7-day future catchment rain beyond live gauges |
+| **Total Wave State** | **ECMWF WAM** (`models=ecmwf_wam` via Open-Meteo) | 9 km · 3d past + 7d forecast | Combined significant wave height, period, and direction |
 | **Wind-Wave vs. Swell Partition** | **Météo-France MFWAM** (`models=meteofrance_wave`, forced by ECMWF IFS winds) | ~9 km · 3d past + 7d forecast | Separates short-period wind-wave chop from long-period groundswell surge |
 | **Ocean Currents, SST & Tides** | **Mercator / Météo-France Currents** (`models=meteofrance_currents`) | ~9 km · 3d past + 7d forecast | Fills ECMWF's ocean-current gap: drift speed, wave-opposing steepening, plume steering, SST, and sea level |
 

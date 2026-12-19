@@ -28,14 +28,23 @@ export const SITES = [
     minWindShelter: 0.30,      // NE/E offshore shelter; note NW funnels down the harbour channel
     runoffHalfLifeHours: 42,   // Direct Wellington Harbour (Hutt) & Wainuiomata runoff influence
     swellStirHalfLifeHours: 26,
-    rainSensitivityMm: 30,     // Sensitive to Hutt River ebb-tide plume & Wainuiomata silt
+    rainSensitivityMm: 34,     // Calibrated for mountain+valley gauge totals
     plumeFromBearing: 335,     // Harbour outflow sweeps down from NNW past the lighthouse
     plumeSensitivity: 0.38,
     catchments: [
       { name: 'Hutt River / Harbour Outflow', lat: -41.130, lon: 175.090, weight: 0.55 },
       { name: 'Wainuiomata / Pencarrow Hills', lat: -41.300, lon: 174.960, weight: 0.45 },
     ],
-    notes: 'Eastern headland of Wellington Harbour entrance (41.360°S, 174.848°E). Sheltered in light NE/E winds; exposed to southerly/SW swells and strong tidal flow through the entrance. Watch Hutt River outflow after heavy rain — Beacon Hill webcams look directly across at Pencarrow.',
+    gwrcRainGauges: [
+      { site: 'Hutt River at Kaitoke Headworks',       label: 'Kaitoke Headworks (Hutt)', weight: 0.45 },
+      { site: 'Hutt River at Shandon Golf Club',       label: 'Lower Hutt (Shandon)',     weight: 0.20 },
+      { site: 'Wainuiomata River at Wainui Reservoir', label: 'Wainuiomata Reservoir',    weight: 0.35 },
+    ],
+    gwrcFlowGauges: [
+      { site: 'Hutt River at Taita Gorge',             label: 'Hutt River (Taita Gorge)', weight: 0.70, baseFlow: 18, dirtyFlow: 65 },
+      { site: 'Wainuiomata River at Leonard Wood Park', label: 'Wainuiomata River',       weight: 0.30, baseFlow: 3.0, dirtyFlow: 12 },
+    ],
+    notes: 'Eastern headland of Wellington Harbour entrance (41.360°S, 174.848°E). Sheltered in light NE/E winds; exposed to southerly/SW swells and strong tidal flow through the entrance. Uses live GWRC Hutt & Wainuiomata gauges for past 14d ground truth — Beacon Hill webcams look directly across at Pencarrow.',
     swellmapUrl: 'https://www.swellmap.com/boat-forecasts/new-zealand/on-demand?lon=174.848&lat=-41.360&dataset=ECMWF',
     webcamGroup: 'gw',
   },
@@ -53,12 +62,19 @@ export const SITES = [
     minWindShelter: 0.28,      // Offshore northerly flattens surface chop
     runoffHalfLifeHours: 36,   // Cook Strait flushes moderately fast
     swellStirHalfLifeHours: 24,
-    rainSensitivityMm: 35,     // Decayed catchment rain (mm) causing major visibility drop
+    rainSensitivityMm: 36,     // Decayed catchment rain (mm) causing major visibility drop
     plumeFromBearing: 105,     // Wellington Harbour outflow lies to the E/ESE
     plumeSensitivity: 0.25,
     catchments: [
       { name: 'Wellington South / Owhiro', lat: -41.315, lon: 174.755, weight: 0.50 },
       { name: 'Hutt Valley / Rimutaka',    lat: -41.150, lon: 175.080, weight: 0.50 },
+    ],
+    gwrcRainGauges: [
+      { site: 'Wellington at Te Papa',           label: 'Wellington City (Te Papa)', weight: 0.50 },
+      { site: 'Hutt River at Kaitoke Headworks', label: 'Kaitoke Headworks (Hutt)',  weight: 0.50 },
+    ],
+    gwrcFlowGauges: [
+      { site: 'Hutt River at Taita Gorge',       label: 'Hutt River (Taita Gorge)',  weight: 1.00, baseFlow: 20, dirtyFlow: 75 },
     ],
     notes: 'Classic Wellington marine reserve. Northerlies blow offshore and flatten chop; southerlies and harbour runoff from heavy Hutt/city rain quickly drop visibility.',
     swellmapUrl: 'https://www.swellmap.com/boat-forecasts/new-zealand/on-demand?lon=174.773&lat=-41.351&dataset=ECMWF',
@@ -78,12 +94,21 @@ export const SITES = [
     minWindShelter: 0.30,
     runoffHalfLifeHours: 42,   // Direct harbour outflow channel
     swellStirHalfLifeHours: 26,
-    rainSensitivityMm: 30,     // Very sensitive to Hutt River plume
+    rainSensitivityMm: 32,     // Very sensitive to Hutt River plume
     plumeFromBearing: 15,      // Harbour outflow exits from N/NNE
     plumeSensitivity: 0.35,
     catchments: [
       { name: 'Hutt River Catchment',       lat: -41.130, lon: 175.090, weight: 0.65 },
       { name: 'Wainuiomata / Orongorongo',  lat: -41.280, lon: 174.960, weight: 0.35 },
+    ],
+    gwrcRainGauges: [
+      { site: 'Hutt River at Kaitoke Headworks',       label: 'Kaitoke Headworks (Hutt)', weight: 0.55 },
+      { site: 'Hutt River at Shandon Golf Club',       label: 'Lower Hutt (Shandon)',     weight: 0.20 },
+      { site: 'Wainuiomata River at Wainui Reservoir', label: 'Wainuiomata Reservoir',    weight: 0.25 },
+    ],
+    gwrcFlowGauges: [
+      { site: 'Hutt River at Taita Gorge',             label: 'Hutt River (Taita Gorge)', weight: 0.80, baseFlow: 18, dirtyFlow: 65 },
+      { site: 'Wainuiomata River at Leonard Wood Park', label: 'Wainuiomata River',       weight: 0.20, baseFlow: 3.0, dirtyFlow: 12 },
     ],
     notes: 'Original DonDive SwellMap coordinates. Sheltered from NW wind, but directly in the path of Hutt River outflow after rain and strong harbour entrance tidal currents.',
     swellmapUrl: 'https://www.swellmap.com/boat-forecasts/new-zealand/on-demand?lon=174.854&lat=-41.347&dataset=ECMWF',
@@ -110,7 +135,12 @@ export const SITES = [
       { name: 'Awhea River / Tora Hills',   lat: -41.460, lon: 175.430, weight: 0.70 },
       { name: 'Haurangi / East Wairarapa',  lat: -41.410, lon: 175.310, weight: 0.30 },
     ],
-    notes: 'Exposed eastern Wairarapa reef coast. Best in light W/NW offshore winds after several dry days in the Awhea catchment with low easterly/southerly swell.',
+    gwrcRainGauges: [
+      { site: 'Awhea at Stoney Creek',    label: 'Awhea at Stoney Creek', weight: 0.70 },
+      { site: 'Pahaoa River at Hinakura', label: 'Pahaoa at Hinakura',    weight: 0.30 },
+    ],
+    gwrcFlowGauges: [],
+    notes: 'Exposed eastern Wairarapa reef coast. Best in light W/NW offshore winds after several dry days on the Awhea at Stoney Creek gauge with low easterly/southerly swell.',
     swellmapUrl: 'https://www.swellmap.com/boat-forecasts/new-zealand/on-demand?lon=175.515&lat=-41.522&dataset=ECMWF',
     webcamGroup: 'tora',
   },
@@ -134,7 +164,11 @@ export const SITES = [
     catchments: [
       { name: 'Makara Stream / West Hills', lat: -41.235, lon: 174.745, weight: 1.00 },
     ],
-    notes: 'Opposite aspect to the South Coast — often diveable in SE/S winds when Taputeranga and Tora are blown out. Watch Cook Strait tidal currents.',
+    gwrcRainGauges: [
+      { site: 'Kaiwharawhara Stream at Karori Reservoir', label: 'Karori Reservoir (West Hills)', weight: 1.00 },
+    ],
+    gwrcFlowGauges: [],
+    notes: 'Opposite aspect to the South Coast — often diveable in SE/S winds when Pencarrow and Taputeranga are blown out. Watch Cook Strait tidal currents.',
     swellmapUrl: 'https://www.swellmap.com/boat-forecasts/new-zealand/on-demand?lon=174.660&lat=-41.215&dataset=ECMWF',
     webcamGroup: 'gw',
   },

@@ -1,0 +1,29 @@
+name: Sync GWRC Live Gauges
+
+on:
+  schedule:
+    - cron: '15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch latest 14-day GWRC Hilltop gauges
+        run: python3 tools/fetch_gwrc_snapshot.py
+
+      - name: Commit updated snapshot if changed
+        run: |
+          if [ -n "$(git status --porcelain data/gwrc-latest.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/gwrc-latest.json
+            git commit -m "chore: update GWRC Hilltop 14d rain & river flow snapshot"
+            git push
+          fi

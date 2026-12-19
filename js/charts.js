@@ -459,29 +459,45 @@ export class TimelineChart {
   _drawRainMode(ctx, hours, start, end, xAt, top, plotW, plotH, left) {
     let maxLoad = 20;
     let maxHourlyRain = 4;
+    let maxFlow = 0;
     for (let i = start; i <= end; i++) {
       maxLoad = Math.max(maxLoad, hours[i].rainLoadMm ?? 0);
       maxHourlyRain = Math.max(maxHourlyRain, hours[i].catchmentRainMm ?? 0);
+      if (hours[i].primaryFlowM3s !== null && hours[i].primaryFlowM3s !== undefined) {
+        maxFlow = Math.max(maxFlow, hours[i].primaryFlowM3s);
+      }
     }
     const yMaxLoad = Math.ceil(maxLoad / 10) * 10 + 5;
     const ticks = [0, 0.25, 0.5, 0.75, 1].map(f => ({ val: Math.round(f * yMaxLoad), frac: f }));
     this._drawYGrid(ctx, left, top, plotW, plotH, ticks, v => `${v}mm`);
 
-    // Draw hourly catchment rain bars (scaled for clear visual impact)
-    const barW = Math.max(1.5, plotW / Math.max(1, end - start));
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.65)';
+    // Draw hourly catchment rain bars (vivid blue = GWRC physical gauge, softer cyan = ECMWF forecast)
+    const barW = Math.max(1.6, plotW / Math.max(1, end - start));
     for (let i = start; i <= end; i++) {
       const r = hours[i].catchmentRainMm || 0;
       if (r <= 0) continue;
+      ctx.fillStyle = hours[i].rainSource === 'gwrc'
+        ? 'rgba(56, 189, 248, 0.78)'
+        : 'rgba(125, 211, 252, 0.42)';
       const barH = Math.min(plotH * 0.85, (r / Math.max(8, maxHourlyRain)) * plotH * 0.65);
       ctx.fillRect(xAt(i) - barW * 0.5, top + plotH - barH, barW, barH);
     }
 
-    // Draw exponentially decaying catchment runoff load curve
+    // Draw exponentially decaying catchment runoff load curve (amber)
     const yOfLoad = val => (val === null || val === undefined ? null : top + plotH - (val / yMaxLoad) * plotH);
     const loadY = h => yOfLoad(h.rainLoadMm);
     loadY.baseY = top + plotH;
-    this._drawLine(ctx, hours, start, end, xAt, loadY, '#f59e0b', 2.4, [], 0.14);
+    this._drawLine(ctx, hours, start, end, xAt, loadY, '#f59e0b', 2.4, [], 0.13);
+
+    // Overlay live GWRC primary river flow (m³/s) normalized to right-side scale (emerald)
+    if (maxFlow > 0) {
+      const flowScale = Math.ceil(maxFlow / 10) * 10;
+      const yOfFlow = h => {
+        if (h.primaryFlowM3s === null || h.primaryFlowM3s === undefined) return null;
+        return top + plotH - (h.primaryFlowM3s / flowScale) * plotH * 0.92;
+      };
+      this._drawLine(ctx, hours, start, end, xAt, yOfFlow, '#34d399', 2.0);
+    }
   }
 
   _drawTooltip(ctx, h, hx, top, W, left, right) {
@@ -499,8 +515,13 @@ export class TimelineChart {
         lines.push(`Current ${h.currentSpeedKt.toFixed(2)}kt → ${bearingToCompass(h.currentDir)}`);
       }
     } else if (this.mode === 'rain') {
-      lines.push(`Catchment rain ${(h.catchmentRainMm ?? 0).toFixed(1)}mm/h · 72h sum ${(h.rain72h ?? 0).toFixed(1)}mm`);
-      lines.push(`Decayed runoff load ${(h.rainLoadMm ?? 0).toFixed(1)}mm`);
+      const src = h.rainSource === 'gwrc' ? 'GWRC gauge' : 'ECMWF fcst';
+      lines.push(`Rain ${(h.catchmentRainMm ?? 0).toFixed(1)}mm/h (${src}) · Load ${(h.rainLoadMm ?? 0).toFixed(1)}mm`);
+      if (h.primaryFlowM3s !== null && h.primaryFlowM3s !== undefined) {
+        lines.push(`${h.primaryFlowLabel || 'River'}: ${h.primaryFlowM3s.toFixed(1)} m³/s · 72h rain ${(h.rain72h ?? 0).toFixed(1)}mm`);
+      } else {
+        lines.push(`72h catchment sum: ${(h.rain72h ?? 0).toFixed(1)}mm (ECMWF est ${(h.ecmwfCatchmentRainMm ?? 0).toFixed(1)}mm/h)`);
+      }
     }
 
     ctx.font = '500 11px "JetBrains Mono", ui-monospace, monospace';
