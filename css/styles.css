@@ -975,6 +975,44 @@ body {
   color: #f0f9ff;
 }
 
+/* ─── Activity Mode Switch (Diving / Fishing) ────────────────────────────── */
+.nav-left-group {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.mode-switch {
+  display: inline-flex;
+  align-items: center;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: 3px;
+  gap: 2px;
+}
+
+.mode-btn {
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-soft);
+  background: transparent;
+  border: none;
+  border-radius: 999px;
+  padding: 0.36rem 0.95rem;
+  cursor: pointer;
+  transition: background 0.16s, color 0.16s;
+}
+
+.mode-btn:hover { color: var(--text); }
+
+.mode-btn.active {
+  background: linear-gradient(135deg, #0e5a7d, #0f766e);
+  color: #f0fdfa;
+}
+
 /* ─── Hero Verdict Pill (Clear Go / Caution / Avoid) ─────────────────────── */
 .hero-title-row {
   display: flex;

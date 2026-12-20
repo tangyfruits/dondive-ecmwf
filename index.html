@@ -51,9 +51,15 @@
 </header>
 
 <main class="container">
-  <!-- Site Selector -->
-  <nav class="site-bar" aria-label="Dive sites">
-    <div class="site-tabs" id="site-tabs"></div>
+  <!-- Activity Mode + Site Selector -->
+  <nav class="site-bar" aria-label="Activity and locations">
+    <div class="nav-left-group">
+      <div class="mode-switch" role="tablist" aria-label="Activity mode">
+        <button type="button" class="mode-btn active" id="mode-diving-btn" data-mode="diving" role="tab" aria-selected="true">Diving</button>
+        <button type="button" class="mode-btn" id="mode-fishing-btn" data-mode="fishing" role="tab" aria-selected="false">Fishing</button>
+      </div>
+      <div class="site-tabs" id="site-tabs"></div>
+    </div>
     <a class="ext-link" id="swellmap-ref-link" href="#" target="_blank" rel="noopener noreferrer">
       Compare on SwellMap ↗
     </a>

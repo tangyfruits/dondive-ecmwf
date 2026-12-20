@@ -8,6 +8,8 @@ import {
   formatShortDateLocalized,
   formatDayLabelLocalized,
   plainVisLabelZh,
+  plainTideZh,
+  plainTideEn,
   STRINGS,
 } from './i18n.js';
 
@@ -257,6 +259,8 @@ export class TimelineChart {
       this._drawWindMode(ctx, hours, start, end, xAt, top, plotW, plotH, left);
     } else if (this.mode === 'rain') {
       this._drawRainMode(ctx, hours, start, end, xAt, top, plotW, plotH, left);
+    } else if (this.mode === 'tide') {
+      this._drawTideMode(ctx, hours, start, end, xAt, top, plotW, plotH, left);
     }
 
     // "Now" line
@@ -472,14 +476,66 @@ export class TimelineChart {
     }
   }
 
+  _drawTideMode(ctx, hours, start, end, xAt, top, plotW, plotH, left) {
+    let minTide = -0.8, maxTide = 0.8;
+    let minP = 1000, maxP = 1025;
+    for (let i = start; i <= end; i++) {
+      const sl = hours[i].seaLevelM;
+      const pr = hours[i].pressureHpa;
+      if (sl !== null && sl !== undefined) {
+        minTide = Math.min(minTide, sl);
+        maxTide = Math.max(maxTide, sl);
+      }
+      if (pr !== null && pr !== undefined) {
+        minP = Math.min(minP, pr);
+        maxP = Math.max(maxP, pr);
+      }
+    }
+    const tidePad = 0.15;
+    minTide = Math.floor((minTide - tidePad) * 10) / 10;
+    maxTide = Math.ceil((maxTide + tidePad) * 10) / 10;
+    const pMin = Math.floor(minP / 5) * 5;
+    const pMax = Math.ceil(maxP / 5) * 5;
+
+    const ticks = [0, 0.25, 0.5, 0.75, 1].map(f => ({
+      val: +(minTide + f * (maxTide - minTide)).toFixed(1),
+      frac: f,
+    }));
+    this._drawYGrid(ctx, left, top, plotW, plotH, ticks, v => `${v >= 0 ? '+' : ''}${v.toFixed(1)}m`);
+
+    // Sea level / Tide wave (cyan filled)
+    const yOfTide = h => {
+      if (h.seaLevelM === null || h.seaLevelM === undefined) return null;
+      const frac = (h.seaLevelM - minTide) / Math.max(0.2, maxTide - minTide);
+      return top + plotH - frac * plotH;
+    };
+    yOfTide.baseY = top + plotH;
+    this._drawLine(ctx, hours, start, end, xAt, yOfTide, '#38bdf8', 2.4, [], 0.14);
+
+    // Barometric Pressure (amber dashed) scaled into chart height
+    const yOfP = h => {
+      if (h.pressureHpa === null || h.pressureHpa === undefined) return null;
+      const frac = (h.pressureHpa - pMin) / Math.max(5, pMax - pMin);
+      return top + plotH - frac * plotH;
+    };
+    this._drawLine(ctx, hours, start, end, xAt, yOfP, '#f59e0b', 2.0, [5, 3]);
+  }
+
   _drawTooltip(ctx, h, hx, top, W, left, right) {
     const isZh = this.lang === 'zh';
+    const isFishing = this.dataset?.site?.activity === 'fishing';
     const lines = [
       `${formatShortDate(h.dateKey, this.lang)} ${h.time.slice(11, 16)}`,
     ];
 
     if (this.mode === 'scores' && h.scores) {
-      if (isZh) {
+      if (isFishing) {
+        if (isZh) {
+          lines.push(`出海 ${h.scores.overall}分 · 船况 ${h.scores.calm} · 作钓 ${h.scores.vis}（${plainTideZh(h.tideState)}）`);
+        } else {
+          lines.push(`Fish ${h.scores.overall} · Boat ${h.scores.calm} · Drift/Bite ${h.scores.vis} (${plainTideEn(h.tideState)})`);
+        }
+      } else if (isZh) {
         const vz = plainVisLabelZh(h.scores.vis);
         lines.push(`综合 ${h.scores.overall}分 · 平稳 ${h.scores.calm} · 清澈 ${h.scores.vis}（${vz.range}）`);
       } else {
@@ -504,6 +560,14 @@ export class TimelineChart {
         if (h.currentSpeedKt !== null) {
           lines.push(`Current ${h.currentSpeedKt.toFixed(2)}kt → ${compassLabel(h.currentDir, 'en')}`);
         }
+      }
+    } else if (this.mode === 'tide') {
+      if (isZh) {
+        lines.push(`潮位 ${h.seaLevelM !== null ? `${h.seaLevelM >= 0 ? '+' : ''}${h.seaLevelM.toFixed(2)}米` : '—'} · ${plainTideZh(h.tideState)}`);
+        lines.push(`气压 ${h.pressureHpa !== null ? `${Math.round(h.pressureHpa)} hPa` : '—'} · 水温 ${h.sstC !== null ? `${h.sstC.toFixed(1)}°C` : '—'}`);
+      } else {
+        lines.push(`Sea level ${h.seaLevelM !== null ? `${h.seaLevelM >= 0 ? '+' : ''}${h.seaLevelM.toFixed(2)}m` : '—'} (${plainTideEn(h.tideState)})`);
+        lines.push(`Barometer ${h.pressureHpa !== null ? `${Math.round(h.pressureHpa)} hPa` : '—'} (${(h.pressureTrend6h ?? 0) >= 0 ? '+' : ''}${h.pressureTrend6h ?? 0} /6h)`);
       }
     } else if (this.mode === 'rain') {
       if (isZh) {

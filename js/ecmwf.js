@@ -158,7 +158,8 @@ export async function fetchSiteDataset(site, { forceRefresh = false } = {}) {
 
   const ah = siteWeather.hourly || {};
   const times = ah.time || [];
-  const totalEcmwfWeight = site.catchments.reduce((acc, c) => acc + c.weight, 0) || 1;
+  const catchments = site.catchments || [];
+  const totalEcmwfWeight = catchments.reduce((acc, c) => acc + c.weight, 0) || 1;
   const activeRainGauges = gwrc.rainGauges.filter(g => g.ok);
   const activeFlowGauges = gwrc.flowGauges.filter(g => g.ok);
 
@@ -167,14 +168,19 @@ export async function fetchSiteDataset(site, { forceRefresh = false } = {}) {
   let gwrcRainMatchedHours = 0;
 
   const hours = times.map((timeStr, idx) => {
-    // 1. ECMWF modelled inland catchment rainfall
+    const siteRain = toNum(ah.precipitation?.[idx]) ?? toNum(ah.rain?.[idx]) ?? 0;
+
+    // 1. ECMWF modelled inland catchment rainfall (or site rain for offshore fishing marks)
     let ecmwfCatchmentRainMm = 0;
-    const ecmwfBreakdown = site.catchments.map((c, ci) => {
-      const ch = catchmentWeathers[ci]?.hourly;
-      const val = toNum(ch?.precipitation?.[idx]) ?? toNum(ch?.rain?.[idx]) ?? 0;
-      ecmwfCatchmentRainMm += val * (c.weight / totalEcmwfWeight);
-      return { name: c.name, mm: val, weight: c.weight, source: 'ecmwf' };
-    });
+    const ecmwfBreakdown = catchments.length > 0
+      ? catchments.map((c, ci) => {
+          const ch = catchmentWeathers[ci]?.hourly;
+          const val = toNum(ch?.precipitation?.[idx]) ?? toNum(ch?.rain?.[idx]) ?? 0;
+          ecmwfCatchmentRainMm += val * (c.weight / totalEcmwfWeight);
+          return { name: c.name, mm: val, weight: c.weight, source: 'ecmwf' };
+        })
+      : [{ name: site.name, mm: siteRain, weight: 1, source: 'ecmwf' }];
+    if (catchments.length === 0) ecmwfCatchmentRainMm = siteRain;
 
     // 2. GWRC real physical rain gauges (if available for this historical hour)
     let gwrcRainSum = 0;
@@ -231,7 +237,6 @@ export async function fetchSiteDataset(site, { forceRefresh = false } = {}) {
     const riverExcessIndex = flowWeightSum > 0 ? +(flowExcessWeighted / flowWeightSum).toFixed(3) : null;
 
     const m = marineByTime.get(timeStr) || null;
-    const siteRain = toNum(ah.precipitation?.[idx]) ?? toNum(ah.rain?.[idx]) ?? 0;
 
     const waveHeight = m?.ecmwfWaveHeight ?? m?.mfwamWaveHeight ?? null;
     const wavePeriod = m?.ecmwfWavePeriod ?? m?.mfwamWavePeriod ?? null;

@@ -1,8 +1,9 @@
 /**
- * Main application controller for DonDive ECMWF (EN / 简体中文).
+ * Main application controller for DonDive ECMWF
+ * Supports Diving (潜水) & Boat Fishing (出海钓鱼) modes in EN & 简体中文.
  */
 
-import { getAllSites, saveCustomSite, deleteCustomSite } from './sites.js';
+import { getSitesForMode, saveCustomSite, deleteCustomSite } from './sites.js';
 import { fetchSiteDataset } from './ecmwf.js';
 import {
   DEFAULT_TUNING,
@@ -17,27 +18,42 @@ import { loadBeaconHillWebcams, refreshToraWebcam } from './webcams.js';
 import {
   getInitialLang,
   saveLang,
+  getInitialMode,
+  saveMode,
   STRINGS,
   getSiteDisplay,
   compassLabel,
   verdictInfo,
   plainCalmLabelZh,
+  plainBoatSeaZh,
+  plainFishabilityZh,
   plainVisLabelZh,
   plainWindStrengthZh,
   plainShelterZh,
   plainWaveFeelZh,
   plainCurrentFeelZh,
+  plainTideZh,
+  plainTideEn,
+  plainPressureZh,
   buildChineseSummary,
+  buildChineseFishingSummary,
   buildChineseBullets,
+  buildChineseFishingBullets,
 } from './i18n.js';
 
 const $ = id => document.getElementById(id);
 
+const initialMode = getInitialMode();
 const state = {
   lang: getInitialLang(),
+  mode: initialMode, // 'diving' | 'fishing'
   showTechnicalInZh: false,
-  sites: getAllSites(),
-  activeSiteId: 'pencarrow',
+  sites: getSitesForMode(initialMode),
+  activeSiteIdByMode: {
+    diving: 'pencarrow',
+    fishing: '78m-rise',
+  },
+  activeSiteId: initialMode === 'fishing' ? '78m-rise' : 'pencarrow',
   rawDataset: null,
   scoredDataset: null,
   selectedIdx: 0,
@@ -59,13 +75,56 @@ const chart = new TimelineChart($('timeline-canvas'), {
   },
 });
 
-const LEGENDS = {
-  en: {
-    scores: [
-      { color: '#2dd4bf', label: 'Overall Dive Score (bottleneck-aware)' },
-      { color: '#38bdf8', label: 'Calmness / Anti-Chop (dashed)' },
-      { color: '#f59e0b', label: 'Visibility / Lagged Clarity (dotted)' },
-    ],
+function getChartLegends(lang, activityMode) {
+  const isFish = activityMode === 'fishing';
+  if (lang === 'zh') {
+    return {
+      scores: isFish
+        ? [
+            { color: '#2dd4bf', label: '出海综合分（越高越稳越好钓）' },
+            { color: '#38bdf8', label: '出海平稳度（虚线）' },
+            { color: '#f59e0b', label: '水流与作钓分（点线）' },
+          ]
+        : [
+            { color: '#2dd4bf', label: '综合推荐分（越高越适合下水）' },
+            { color: '#38bdf8', label: '海面平稳度（虚线）' },
+            { color: '#f59e0b', label: '海水清澈度（点线）' },
+          ],
+      waves: [
+        { color: '#38bdf8', label: '总海浪高度（米）' },
+        { color: '#2dd4bf', label: '外海涌浪（米）' },
+        { color: '#fb923c', label: '风吹碎浪（米，虚线）' },
+      ],
+      wind: [
+        { color: '#f59e0b', label: '平均风速（节）' },
+        { color: 'rgba(251, 146, 60, 0.7)', label: '阵风（节，虚线）' },
+        { color: '#34d399', label: '水流速度（绿线）' },
+        { color: '#f87171', label: '水流顶浪急流提醒（红点）' },
+      ],
+      rain: [
+        { color: '#38bdf8', label: '过去14天实测降雨（蓝柱）' },
+        { color: 'rgba(125, 211, 252, 0.5)', label: '未来7天预报降雨（浅蓝柱）' },
+        { color: '#f59e0b', label: '雨水混浊影响曲线（越高越浑）' },
+        { color: '#34d399', label: '附近河流水量变化（绿线）' },
+      ],
+      tide: [
+        { color: '#38bdf8', label: '潮汐高度变化（蓝线，涨潮/退潮）' },
+        { color: '#f59e0b', label: '大气压走势（橙虚线，骤降代表要变天）' },
+      ],
+    };
+  }
+  return {
+    scores: isFish
+      ? [
+          { color: '#2dd4bf', label: 'Overall Fishing Score (safety-first)' },
+          { color: '#38bdf8', label: 'Boat Sea Comfort (dashed)' },
+          { color: '#f59e0b', label: 'Drift & Bite Conditions (dotted)' },
+        ]
+      : [
+          { color: '#2dd4bf', label: 'Overall Dive Score (bottleneck-aware)' },
+          { color: '#38bdf8', label: 'Calmness / Anti-Chop (dashed)' },
+          { color: '#f59e0b', label: 'Visibility / Lagged Clarity (dotted)' },
+        ],
     waves: [
       { color: '#38bdf8', label: 'ECMWF WAM 9 km Total Wave (m)' },
       { color: '#2dd4bf', label: 'MFWAM Primary Swell (m)' },
@@ -75,7 +134,7 @@ const LEGENDS = {
       { color: '#f59e0b', label: 'ECMWF IFS 9 km Wind 10m (kt)' },
       { color: 'rgba(251, 146, 60, 0.7)', label: 'Wind Gusts (kt, dashed)' },
       { color: '#34d399', label: 'Mercator Ocean Current (×10 scale: 10 = 1.0 kt)' },
-      { color: '#f87171', label: 'Current Opposing Waves (steepening)' },
+      { color: '#f87171', label: 'Wind/Wave Opposing Current (Rip / Steepening)' },
     ],
     rain: [
       { color: '#38bdf8', label: 'GWRC Live Rain Gauges (past 14d, bars)' },
@@ -83,75 +142,89 @@ const LEGENDS = {
       { color: '#f59e0b', label: 'Decayed Runoff Load (mm)' },
       { color: '#34d399', label: 'GWRC River Flow (m³/s, normalized)' },
     ],
-  },
-  zh: {
-    scores: [
-      { color: '#2dd4bf', label: '综合推荐分（越高越适合下水）' },
-      { color: '#38bdf8', label: '海面平稳度（虚线）' },
-      { color: '#f59e0b', label: '海水清澈度（点线）' },
+    tide: [
+      { color: '#38bdf8', label: 'Sea Level / Tide Cycle (m vs MSL)' },
+      { color: '#f59e0b', label: 'Barometric Pressure (hPa, dashed — normalized)' },
     ],
-    waves: [
-      { color: '#38bdf8', label: '总海浪高度（米）' },
-      { color: '#2dd4bf', label: '外海涌浪（米）' },
-      { color: '#fb923c', label: '风吹碎浪（米，虚线）' },
-    ],
-    wind: [
-      { color: '#f59e0b', label: '平均风速（节）' },
-      { color: 'rgba(251, 146, 60, 0.7)', label: '阵风（节，虚线）' },
-      { color: '#34d399', label: '水流速度（绿线）' },
-      { color: '#f87171', label: '水流顶浪提醒（红点）' },
-    ],
-    rain: [
-      { color: '#38bdf8', label: '过去14天实测降雨（蓝柱）' },
-      { color: 'rgba(125, 211, 252, 0.5)', label: '未来7天预报降雨（浅蓝柱）' },
-      { color: '#f59e0b', label: '雨水混浊影响曲线（越高越浑）' },
-      { color: '#34d399', label: '附近河流水量变化（绿线）' },
-    ],
-  },
-};
+  };
+}
 
 function t(key) {
   return STRINGS[state.lang]?.[key] ?? STRINGS.en[key] ?? key;
 }
 
-/* ─── Language Switching ─────────────────────────────────────────────────── */
-function applyLanguage(lang, { syncUrl = false } = {}) {
-  state.lang = lang;
+function syncUrlParams() {
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set('lang', state.lang);
+    url.searchParams.set('mode', state.mode);
+    window.history.replaceState({}, '', url.toString());
+  } catch {
+    // ignore
+  }
+}
+
+/* ─── Mode & Language Switching ──────────────────────────────────────────── */
+function applyModeAndLanguage({ syncUrl = false, reloadSite = false } = {}) {
+  const lang = state.lang;
+  const isZh = lang === 'zh';
+  const isFish = state.mode === 'fishing';
+
   saveLang(lang);
-  document.documentElement.lang = lang === 'zh' ? 'zh-Hans' : 'en';
+  saveMode(state.mode);
+  if (syncUrl) syncUrlParams();
+
+  document.documentElement.lang = isZh ? 'zh-Hans' : 'en';
   document.title = t('pageTitle');
 
-  if (syncUrl) {
-    try {
-      const url = new URL(window.location.href);
-      url.searchParams.set('lang', lang);
-      window.history.replaceState({}, '', url.toString());
-    } catch {
-      // ignore
-    }
-  }
+  // Topbar toggles
+  $('lang-en-btn').classList.toggle('active', !isZh);
+  $('lang-zh-btn').classList.toggle('active', isZh);
+  $('mode-diving-btn').classList.toggle('active', !isFish);
+  $('mode-diving-btn').setAttribute('aria-selected', String(!isFish));
+  $('mode-fishing-btn').classList.toggle('active', isFish);
+  $('mode-fishing-btn').setAttribute('aria-selected', String(isFish));
 
-  $('lang-en-btn').classList.toggle('active', lang === 'en');
-  $('lang-zh-btn').classList.toggle('active', lang === 'zh');
+  // Mode labels
+  $('mode-diving-btn').textContent = t('modeDiving');
+  $('mode-fishing-btn').textContent = t('modeFishing');
 
-  // Static labels
+  // Static labels adapted to mode + language
   $('brand-name').textContent = t('brandName');
   $('brand-sub').textContent = t('brandSub');
   $('toggle-lab-btn').textContent = t('modelLabBtn');
   $('refresh-btn-label').textContent = t('refreshBtn');
   $('swellmap-ref-link').textContent = t('compareSwellmap');
-  $('overall-caption').textContent = t('diveScoreCaption');
-  $('calm-title').textContent = t('calmTitle');
-  $('vis-title').textContent = t('visTitle');
-  $('windows-heading').textContent = t('windowsHeading');
-  $('windows-sub').textContent = t('windowsSub');
+
+  $('overall-caption').textContent = isFish ? t('fishScoreCaption') : t('diveScoreCaption');
+  $('calm-title').textContent = isFish ? t('boatSeaTitle') : t('calmTitle');
+  $('vis-title').textContent = isFish ? t('fishabilityTitle') : t('visTitle');
+
+  $('windows-heading').textContent = isFish ? t('windowsHeadingFish') : t('windowsHeading');
+  $('windows-sub').textContent = isFish ? t('windowsSubFish') : t('windowsSub');
   $('jump-now-btn').textContent = t('jumpNow');
-  $('timeline-heading').textContent = t('timelineHeading');
+
+  $('timeline-heading').textContent = isFish ? t('timelineHeadingFish') : t('timelineHeading');
   $('timeline-subtitle').textContent = t('timelineSub');
-  $('tab-scores').textContent = t('tabScores');
-  $('tab-waves').textContent = t('tabWaves');
+  $('tab-scores').textContent = isFish ? t('tabScoresFish') : t('tabScores');
+  $('tab-waves').textContent = isFish ? t('tabWavesFish') : t('tabWaves');
   $('tab-wind').textContent = t('tabWind');
-  $('tab-rain').textContent = t('tabRain');
+
+  // 4th chart tab switches dynamically between Rain (diving) and Tide & Pressure (fishing)
+  const fourthTab = $('tab-rain');
+  fourthTab.dataset.mode = isFish ? 'tide' : 'rain';
+  fourthTab.textContent = isFish ? t('tabTide') : t('tabRain');
+  if (isFish && state.chartMode === 'rain') {
+    state.chartMode = 'tide';
+  } else if (!isFish && state.chartMode === 'tide') {
+    state.chartMode = 'rain';
+  }
+  document.querySelectorAll('.chart-tab').forEach(b => {
+    const active = b.dataset.mode === state.chartMode;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-selected', String(active));
+  });
+
   $('leg-exposed').textContent = t('compassExposed');
   $('leg-swell').textContent = t('compassSwell');
   $('leg-wind').textContent = t('compassWind');
@@ -173,7 +246,6 @@ function applyLanguage(lang, { syncUrl = false } = {}) {
   $('hero-loading').textContent = t('loadingHero');
 
   // Show/hide advanced technical panels by default in Simplified Chinese
-  const isZh = lang === 'zh';
   $('toggle-lab-btn').classList.toggle('hidden', isZh && !state.showTechnicalInZh);
   if (isZh && !state.showTechnicalInZh) {
     $('model-lab-panel').classList.add('hidden');
@@ -185,9 +257,16 @@ function applyLanguage(lang, { syncUrl = false } = {}) {
   $('toggle-details-btn').textContent = state.showTechnicalInZh ? t('hideDetailsBtn') : t('showDetailsBtn');
   $('toggle-details-btn').setAttribute('aria-expanded', String(state.showTechnicalInZh));
 
+  state.sites = getSitesForMode(state.mode);
   chart.setLang(lang);
+  chart.setMode(state.chartMode);
   renderSiteTabs();
-  if (state.scoredDataset) {
+
+  if (reloadSite) {
+    const remembered = state.activeSiteIdByMode[state.mode];
+    const targetId = state.sites.some(s => s.id === remembered) ? remembered : state.sites[0].id;
+    selectSite(targetId);
+  } else if (state.scoredDataset) {
     updateStatusBadge();
     renderHero();
     renderDailyWindows();
@@ -209,9 +288,12 @@ function renderSiteTabs() {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `site-tab${site.id === state.activeSiteId ? ' active' : ''}`;
+    const subTag = site.openOcean
+      ? (site.depthLabel || t('openSeaTag'))
+      : `${t('facesPrefix')} ${compassLabel(site.exposureBearing, state.lang)}`;
     btn.innerHTML = `
       <span>${escapeHtml(disp.name)}</span>
-      <span class="site-tab-bearing">${t('facesPrefix')} ${compassLabel(site.exposureBearing, state.lang)}</span>
+      <span class="site-tab-bearing">${escapeHtml(subTag)}</span>
     `;
     btn.addEventListener('click', () => selectSite(site.id));
     container.appendChild(btn);
@@ -251,6 +333,7 @@ function updateStatusBadge() {
 /* ─── Data Loading & Scoring ─────────────────────────────────────────────── */
 async function selectSite(siteId, { forceRefresh = false } = {}) {
   state.activeSiteId = siteId;
+  state.activeSiteIdByMode[state.mode] = siteId;
   renderSiteTabs();
   const site = getActiveSite();
 
@@ -290,7 +373,8 @@ function recomputeAndRender({ resetSelection = false } = {}) {
   if (resetSelection) {
     const nowHour = state.scoredDataset.scoredHours[state.scoredDataset.nowIdx];
     const todayWin = state.scoredDataset.dailyWindows[0];
-    if (nowHour && nowHour.localHour >= 6 && nowHour.localHour <= 19) {
+    const minDayHour = state.mode === 'fishing' ? 5 : 6;
+    if (nowHour && nowHour.localHour >= minDayHour && nowHour.localHour <= 19) {
       state.selectedIdx = state.scoredDataset.nowIdx;
     } else if (todayWin) {
       state.selectedIdx = todayWin.bestIdx;
@@ -319,6 +403,7 @@ function renderHero() {
   const site = ds.site;
   const disp = getSiteDisplay(site, state.lang);
   const isZh = state.lang === 'zh';
+  const isFish = site.activity === 'fishing';
 
   const isNow = state.selectedIdx === ds.nowIdx;
   const timeTag = isZh
@@ -335,7 +420,7 @@ function renderHero() {
   if (site.custom) {
     $('delete-custom-site-btn')?.addEventListener('click', () => {
       deleteCustomSite(site.id);
-      state.sites = getAllSites();
+      state.sites = getSitesForMode(state.mode);
       selectSite(state.sites[0].id);
     });
   }
@@ -347,7 +432,7 @@ function renderHero() {
     pill.textContent = isZh ? '历史降雨记录' : 'Rain History';
     pill.style.color = 'var(--text-muted)';
     $('hero-summary').textContent = isZh
-      ? `这是过去几天的历史降雨记录（当时 3 天累计降雨约 ${h.rain72h.toFixed(0)} 毫米）。点击“回到现在”或上方未来日期即可查看潜水建议。`
+      ? `这是过去几天的历史降雨记录（当时 3 天累计降雨约 ${h.rain72h.toFixed(0)} 毫米）。点击“回到现在”或上方未来日期即可查看建议。`
       : `Historical catchment rain record (${h.catchmentRainMm.toFixed(1)} mm/h; 72h sum ${h.rain72h.toFixed(1)} mm; decayed runoff load ${h.rainLoadMm.toFixed(1)} mm).`;
     $('overall-score').textContent = '—';
     $('overall-score').style.color = 'var(--text-muted)';
@@ -366,7 +451,7 @@ function renderHero() {
   }
 
   const sc = h.scores;
-  const vInfo = verdictInfo(sc.overall, state.lang);
+  const vInfo = verdictInfo(sc.overall, state.lang, isFish ? 'fishing' : 'diving');
   pill.textContent = vInfo.badge;
   pill.style.color = vInfo.color;
 
@@ -375,87 +460,164 @@ function renderHero() {
   $('overall-rating').textContent = vInfo.short;
   $('overall-rating').style.color = vInfo.color;
 
-  $('calm-score').textContent = isZh ? plainCalmLabelZh(sc.calm) : `${sc.calm}/100`;
-  $('calm-score').style.color = meterColor(sc.calm);
   $('calm-fill').style.width = `${sc.calm}%`;
   $('calm-fill').style.background = meterColor(sc.calm);
+  $('calm-score').style.color = meterColor(sc.calm);
 
-  $('vis-score').textContent = isZh ? plainVisLabelZh(sc.vis).desc : `${sc.vis}/100`;
-  $('vis-score').style.color = meterColor(sc.vis);
   $('vis-fill').style.width = `${sc.vis}%`;
   $('vis-fill').style.background = meterColor(sc.vis);
+  $('vis-score').style.color = meterColor(sc.vis);
 
-  const pfg = ds.gwrcMeta?.primaryFlowGauge;
+  const windKt = Math.round(h.windSpeedKt ?? 0);
+  const gustKt = Math.round(h.windGustKt ?? windKt);
+  const waveM = (h.ecmwfWaveHeight ?? h.waveHeight ?? 0).toFixed(1);
 
-  if (isZh) {
-    const vz = plainVisLabelZh(sc.vis);
-    $('hero-summary').textContent = buildChineseSummary(h, site, sc);
-    $('calm-note').textContent = `平稳分 ${sc.calm}/100 · ${plainShelterZh(h.windDir, site.exposureBearing)}`;
-    $('vis-note').textContent = `清澈分 ${sc.vis}/100 · 预计能看清 ${vz.range}`;
+  if (isFish) {
+    if (isZh) {
+      $('hero-summary').textContent = buildChineseFishingSummary(h, site, sc);
+      $('calm-score').textContent = plainBoatSeaZh(sc.calm);
+      $('calm-note').textContent = `平稳分 ${sc.calm}/100 · ${plainShelterZh(h.windDir, site.exposureBearing, site.openOcean)}`;
+      $('vis-score').textContent = plainFishabilityZh(sc.vis);
+      $('vis-note').textContent = `作钓分 ${sc.vis}/100 · ${plainTideZh(h.tideState)}`;
 
-    const windKt = Math.round(h.windSpeedKt ?? 0);
-    const waveM = (h.ecmwfWaveHeight ?? h.waveHeight ?? 0).toFixed(1);
-    const riverState = pfg
-      ? (pfg.latest > pfg.baseFlow * 1.4 ? '附近河水偏大（水偏浑）' : '附近河水水位正常')
-      : (h.rain72h < 5 ? '近几天基本没下雨' : '近期有雨，水略受影响');
+      const ripWarn = (h.opposingCurrentFactor ?? 0) > 0.35 && (h.currentSpeedKt ?? 0) >= 0.7
+        ? '注意：风浪顶水流'
+        : `流向${compassLabel(h.currentDir, 'zh')}`;
 
-    $('quick-metrics').innerHTML = `
-      <div class="q-metric">
-        <span class="q-label">风力与风向</span>
-        <span class="q-value">${plainWindStrengthZh(windKt)} · ${compassLabel(h.windDir, 'zh')}风 ${windKt} 节</span>
-        <span class="q-sub">${plainShelterZh(h.windDir, site.exposureBearing)}</span>
-      </div>
-      <div class="q-metric">
-        <span class="q-label">海浪高度</span>
-        <span class="q-value">约 ${waveM} 米</span>
-        <span class="q-sub">${plainWaveFeelZh(h.waveHeight, h.swellHeight)}</span>
-      </div>
-      <div class="q-metric">
-        <span class="q-label">水温与水流</span>
-        <span class="q-value">${h.sstC !== null ? `${h.sstC.toFixed(1)}°C` : '—'} · ${plainCurrentFeelZh(h.currentSpeedKt)}</span>
-        <span class="q-sub">${h.currentSpeedKt !== null ? `流向${compassLabel(h.currentDir, 'zh')}` : ''}</span>
-      </div>
-      <div class="q-metric">
-        <span class="q-label">近 3 天降雨与河水</span>
-        <span class="q-value">${h.rain72h.toFixed(0)} 毫米</span>
-        <span class="q-sub">${riverState}</span>
-      </div>
-    `;
-    $('compass-caption').textContent = `潜点面朝${compassLabel(site.exposureBearing, 'zh')}方向（蓝色扇区为朝海面）`;
+      $('quick-metrics').innerHTML = `
+        <div class="q-metric">
+          <span class="q-label">风力与阵风</span>
+          <span class="q-value">${plainWindStrengthZh(windKt)} · ${compassLabel(h.windDir, 'zh')}风 ${windKt}节</span>
+          <span class="q-sub">阵风 ${gustKt}节 · ${plainShelterZh(h.windDir, site.exposureBearing, site.openOcean)}</span>
+        </div>
+        <div class="q-metric">
+          <span class="q-label">海浪与碎浪</span>
+          <span class="q-value">约 ${waveM} 米</span>
+          <span class="q-sub">${plainWaveFeelZh(h.waveHeight, h.swellHeight)}</span>
+        </div>
+        <div class="q-metric">
+          <span class="q-label">水流与下钩</span>
+          <span class="q-value">${h.currentSpeedKt !== null ? `${h.currentSpeedKt.toFixed(1)} 节` : '—'} · ${plainCurrentFeelZh(h.currentSpeedKt)}</span>
+          <span class="q-sub">${ripWarn}</span>
+        </div>
+        <div class="q-metric">
+          <span class="q-label">潮汐、气压与水温</span>
+          <span class="q-value">${plainTideZh(h.tideState)} · ${h.sstC !== null ? `${h.sstC.toFixed(1)}°C` : '—'}</span>
+          <span class="q-sub">${plainPressureZh(h.pressureHpa, h.pressureTrend6h)}</span>
+        </div>
+      `;
+      $('compass-caption').textContent = site.openOcean
+        ? `外海开阔海域（水深 ${site.depthLabel || '深水'}）· 各向风浪均无遮挡`
+        : `朝向${compassLabel(site.exposureBearing, 'zh')}（蓝色扇区为朝海面）`;
+    } else {
+      $('hero-summary').textContent = sc.summary;
+      $('calm-score').textContent = `${sc.calm}/100`;
+      $('calm-note').textContent = `${site.openOcean ? 'Open Cook Strait' : windShelterLabel(h.windDir, site)} · steepness ${(h.waveSteepness * 100).toFixed(1)}%`;
+      $('vis-score').textContent = `${sc.vis}/100`;
+      $('vis-note').textContent = `${h.driftLabel || 'Drift'} · ${plainTideEn(h.tideState)}`;
+
+      const pTrend = (h.pressureTrend6h ?? 0) >= 0 ? `+${h.pressureTrend6h ?? 0}` : `${h.pressureTrend6h}`;
+      $('quick-metrics').innerHTML = `
+        <div class="q-metric">
+          <span class="q-label">Wind &amp; Gusts (IFS)</span>
+          <span class="q-value">${windKt} kt ${bearingToCompass(h.windDir)}</span>
+          <span class="q-sub">Gust ${gustKt} kt · ${site.openOcean ? 'Open sea' : `exp ${Math.round((h.windExposure ?? 0) * 100)}%`}</span>
+        </div>
+        <div class="q-metric">
+          <span class="q-label">Sea &amp; Chop (WAM)</span>
+          <span class="q-value">${(h.ecmwfWaveHeight ?? h.waveHeight ?? 0).toFixed(2)} m · ${Math.round(h.wavePeriod ?? 0)} s</span>
+          <span class="q-sub">Chop ${(h.windWaveHeight ?? 0).toFixed(1)}m · Swell ${(h.swellHeight ?? 0).toFixed(1)}m ${bearingToCompass(h.swellDir)}</span>
+        </div>
+        <div class="q-metric">
+          <span class="q-label">Current &amp; Rip</span>
+          <span class="q-value">${h.currentSpeedKt !== null ? `${h.currentSpeedKt.toFixed(2)} kt → ${bearingToCompass(h.currentDir)}` : '—'}</span>
+          <span class="q-sub">${(h.opposingCurrentFactor ?? 0) > 0.35 ? '⚠ Opposing waves (rip)' : (h.driftLabel || '')}</span>
+        </div>
+        <div class="q-metric">
+          <span class="q-label">Tide &amp; Barometer</span>
+          <span class="q-value">${h.pressureHpa !== null ? `${Math.round(h.pressureHpa)} hPa` : '—'} <span style="font-size:0.74rem;font-weight:500;color:var(--text-muted)">(${pTrend}/6h)</span></span>
+          <span class="q-sub">${plainTideEn(h.tideState)}${h.sstC !== null ? ` · ${h.sstC.toFixed(1)}°C SST` : ''}</span>
+        </div>
+      `;
+      $('compass-caption').textContent = site.openOcean
+        ? `Open offshore bank (${site.depthLabel}) · exposed all round`
+        : `Faces ${site.exposureBearing}° (${bearingToCompass(site.exposureBearing)}) · ±${site.exposureHalfAngle}° exposed`;
+    }
   } else {
-    $('hero-summary').textContent = sc.summary;
-    $('calm-note').textContent = `${windShelterLabel(h.windDir, site)} · steepness ${(h.waveSteepness * 100).toFixed(1)}%`;
-    $('vis-note').textContent = `Est. ${sc.visEst.label} (${sc.visEst.band}) · ${h.rainLoadMm.toFixed(1)} mm rain load`;
+    // DIVING MODE
+    const pfg = ds.gwrcMeta?.primaryFlowGauge;
+    if (isZh) {
+      const vz = plainVisLabelZh(sc.vis);
+      $('hero-summary').textContent = buildChineseSummary(h, site, sc);
+      $('calm-score').textContent = plainCalmLabelZh(sc.calm);
+      $('calm-note').textContent = `平稳分 ${sc.calm}/100 · ${plainShelterZh(h.windDir, site.exposureBearing)}`;
+      $('vis-score').textContent = vz.desc;
+      $('vis-note').textContent = `清澈分 ${sc.vis}/100 · 预计能看清 ${vz.range}`;
 
-    const rainBadge = ds.gwrcMeta?.rainAvailable ? 'GWRC Live + IFS' : 'ECMWF IFS';
-    const riverSub = pfg
-      ? `${pfg.label.split(' ')[0]} ${pfg.latest.toFixed(1)} m³/s (14d pk ${pfg.peak.toFixed(0)})`
-      : `24h: ${h.rain24h.toFixed(1)} · 7d: ${h.rain7d.toFixed(1)} mm`;
+      const riverState = pfg
+        ? (pfg.latest > pfg.baseFlow * 1.4 ? '附近河水偏大（水偏浑）' : '附近河水水位正常')
+        : (h.rain72h < 5 ? '近几天基本没下雨' : '近期有雨，水略受影响');
 
-    $('quick-metrics').innerHTML = `
-      <div class="q-metric">
-        <span class="q-label">Wind (ECMWF IFS)</span>
-        <span class="q-value">${Math.round(h.windSpeedKt ?? 0)} kt ${bearingToCompass(h.windDir)}</span>
-        <span class="q-sub">Gust ${Math.round(h.windGustKt ?? 0)} kt · exp ${Math.round((h.windExposure ?? 0) * 100)}%</span>
-      </div>
-      <div class="q-metric">
-        <span class="q-label">Wave / Swell (WAM)</span>
-        <span class="q-value">${(h.ecmwfWaveHeight ?? h.waveHeight ?? 0).toFixed(2)} m · ${Math.round(h.wavePeriod ?? 0)} s</span>
-        <span class="q-sub">Swell ${(h.swellHeight ?? 0).toFixed(1)}m ${bearingToCompass(h.swellDir)} · Chop ${(h.windWaveHeight ?? 0).toFixed(1)}m</span>
-      </div>
-      <div class="q-metric">
-        <span class="q-label">Current &amp; Water</span>
-        <span class="q-value">${h.currentSpeedKt !== null ? `${h.currentSpeedKt.toFixed(2)} kt → ${bearingToCompass(h.currentDir)}` : '—'}</span>
-        <span class="q-sub">${h.sstC !== null ? `${h.sstC.toFixed(1)}°C SST` : ''}${h.seaLevelM !== null ? ` · Tide ${h.seaLevelM >= 0 ? '+' : ''}${h.seaLevelM.toFixed(2)}m` : ''}</span>
-      </div>
-      <div class="q-metric">
-        <span class="q-label">Runoff (${rainBadge})</span>
-        <span class="q-value">${h.rain72h.toFixed(1)} mm <span style="font-size:0.74rem;font-weight:500;color:var(--text-muted)">72h</span></span>
-        <span class="q-sub">${escapeHtml(riverSub)}</span>
-      </div>
-    `;
-    $('compass-caption').textContent =
-      `Faces ${site.exposureBearing}° (${bearingToCompass(site.exposureBearing)}) · ±${site.exposureHalfAngle}° exposed`;
+      $('quick-metrics').innerHTML = `
+        <div class="q-metric">
+          <span class="q-label">风力与风向</span>
+          <span class="q-value">${plainWindStrengthZh(windKt)} · ${compassLabel(h.windDir, 'zh')}风 ${windKt} 节</span>
+          <span class="q-sub">${plainShelterZh(h.windDir, site.exposureBearing)}</span>
+        </div>
+        <div class="q-metric">
+          <span class="q-label">海浪高度</span>
+          <span class="q-value">约 ${waveM} 米</span>
+          <span class="q-sub">${plainWaveFeelZh(h.waveHeight, h.swellHeight)}</span>
+        </div>
+        <div class="q-metric">
+          <span class="q-label">水温与水流</span>
+          <span class="q-value">${h.sstC !== null ? `${h.sstC.toFixed(1)}°C` : '—'} · ${plainCurrentFeelZh(h.currentSpeedKt)}</span>
+          <span class="q-sub">${h.currentSpeedKt !== null ? `流向${compassLabel(h.currentDir, 'zh')}` : ''}</span>
+        </div>
+        <div class="q-metric">
+          <span class="q-label">近 3 天降雨与河水</span>
+          <span class="q-value">${h.rain72h.toFixed(0)} 毫米</span>
+          <span class="q-sub">${riverState}</span>
+        </div>
+      `;
+      $('compass-caption').textContent = `潜点面朝${compassLabel(site.exposureBearing, 'zh')}方向（蓝色扇区为朝海面）`;
+    } else {
+      $('hero-summary').textContent = sc.summary;
+      $('calm-score').textContent = `${sc.calm}/100`;
+      $('calm-note').textContent = `${windShelterLabel(h.windDir, site)} · steepness ${(h.waveSteepness * 100).toFixed(1)}%`;
+      $('vis-score').textContent = `${sc.vis}/100`;
+      $('vis-note').textContent = `Est. ${sc.visEst.label} (${sc.visEst.band}) · ${h.rainLoadMm.toFixed(1)} mm rain load`;
+
+      const rainBadge = ds.gwrcMeta?.rainAvailable ? 'GWRC Live + IFS' : 'ECMWF IFS';
+      const riverSub = pfg
+        ? `${pfg.label.split(' ')[0]} ${pfg.latest.toFixed(1)} m³/s (14d pk ${pfg.peak.toFixed(0)})`
+        : `24h: ${h.rain24h.toFixed(1)} · 7d: ${h.rain7d.toFixed(1)} mm`;
+
+      $('quick-metrics').innerHTML = `
+        <div class="q-metric">
+          <span class="q-label">Wind (ECMWF IFS)</span>
+          <span class="q-value">${windKt} kt ${bearingToCompass(h.windDir)}</span>
+          <span class="q-sub">Gust ${gustKt} kt · exp ${Math.round((h.windExposure ?? 0) * 100)}%</span>
+        </div>
+        <div class="q-metric">
+          <span class="q-label">Wave / Swell (WAM)</span>
+          <span class="q-value">${(h.ecmwfWaveHeight ?? h.waveHeight ?? 0).toFixed(2)} m · ${Math.round(h.wavePeriod ?? 0)} s</span>
+          <span class="q-sub">Swell ${(h.swellHeight ?? 0).toFixed(1)}m ${bearingToCompass(h.swellDir)} · Chop ${(h.windWaveHeight ?? 0).toFixed(1)}m</span>
+        </div>
+        <div class="q-metric">
+          <span class="q-label">Current &amp; Water</span>
+          <span class="q-value">${h.currentSpeedKt !== null ? `${h.currentSpeedKt.toFixed(2)} kt → ${bearingToCompass(h.currentDir)}` : '—'}</span>
+          <span class="q-sub">${h.sstC !== null ? `${h.sstC.toFixed(1)}°C SST` : ''}${h.seaLevelM !== null ? ` · Tide ${h.seaLevelM >= 0 ? '+' : ''}${h.seaLevelM.toFixed(2)}m` : ''}</span>
+        </div>
+        <div class="q-metric">
+          <span class="q-label">Runoff (${rainBadge})</span>
+          <span class="q-value">${h.rain72h.toFixed(1)} mm <span style="font-size:0.74rem;font-weight:500;color:var(--text-muted)">72h</span></span>
+          <span class="q-sub">${escapeHtml(riverSub)}</span>
+        </div>
+      `;
+      $('compass-caption').textContent =
+        `Faces ${site.exposureBearing}° (${bearingToCompass(site.exposureBearing)}) · ±${site.exposureHalfAngle}° exposed`;
+    }
   }
 
   $('compass-slot').innerHTML = renderCompassSvg(site, h, state.lang);
@@ -480,11 +642,14 @@ function renderPlainChecklist() {
 
   const grid = $('plain-checklist-grid');
   if (!h.scores) {
-    grid.innerHTML = `<p class="panel-sub">请选择今天或未来 7 天的时段查看潜水建议。</p>`;
+    grid.innerHTML = `<p class="panel-sub">请选择今天或未来 7 天的时段查看建议。</p>`;
     return;
   }
 
-  const bullets = buildChineseBullets(h, ds.site, h.scores, ds.gwrcMeta);
+  const bullets = ds.site.activity === 'fishing'
+    ? buildChineseFishingBullets(h, ds.site, h.scores)
+    : buildChineseBullets(h, ds.site, h.scores, ds.gwrcMeta);
+
   grid.innerHTML = bullets.map(b => `
     <div class="checklist-item">
       <span class="checklist-dot ${b.tone}" aria-hidden="true"></span>
@@ -503,11 +668,12 @@ function renderDailyWindows() {
   const ds = state.scoredDataset;
   if (!ds) return;
   const isZh = state.lang === 'zh';
+  const isFish = ds.site.activity === 'fishing';
 
   for (const win of ds.dailyWindows) {
     const bh = win.bestHour;
     const sc = bh.scores;
-    const vInfo = verdictInfo(sc.overall, state.lang);
+    const vInfo = verdictInfo(sc.overall, state.lang, isFish ? 'fishing' : 'diving');
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'day-card';
@@ -517,9 +683,19 @@ function renderDailyWindows() {
       ? `${t('dayPeak')} ${pad2(win.windowStart)}:00`
       : `${t('dayBest')} ${pad2(win.windowStart)}:00–${pad2(win.windowEnd)}:00`;
 
-    const detailLine = isZh
-      ? `${plainWindStrengthZh(bh.windSpeedKt)} · ${(bh.waveHeight ?? 0).toFixed(1)}米 · ${plainVisLabelZh(sc.vis).compact}`
-      : `${Math.round(bh.windSpeedKt ?? 0)}kt ${bearingToCompass(bh.windDir)} · ${(bh.waveHeight ?? 0).toFixed(1)}m · ${sc.visEst.label}`;
+    let detailLine;
+    if (isFish) {
+      detailLine = isZh
+        ? `${plainWindStrengthZh(bh.windSpeedKt)} · ${(bh.waveHeight ?? 0).toFixed(1)}米 · ${(bh.currentSpeedKt ?? 0).toFixed(1)}节流`
+        : `${Math.round(bh.windSpeedKt ?? 0)}kt ${bearingToCompass(bh.windDir)} · ${(bh.waveHeight ?? 0).toFixed(1)}m · ${(bh.currentSpeedKt ?? 0).toFixed(1)}kt`;
+    } else {
+      detailLine = isZh
+        ? `${plainWindStrengthZh(bh.windSpeedKt)} · ${(bh.waveHeight ?? 0).toFixed(1)}米 · ${plainVisLabelZh(sc.vis).compact}`
+        : `${Math.round(bh.windSpeedKt ?? 0)}kt ${bearingToCompass(bh.windDir)} · ${(bh.waveHeight ?? 0).toFixed(1)}m · ${sc.visEst.label}`;
+    }
+
+    const leftLbl = isFish ? t('dayBoat') : t('dayCalm');
+    const rightLbl = isFish ? t('dayFish') : t('dayVis');
 
     card.innerHTML = `
       <div class="day-card-top">
@@ -528,8 +704,8 @@ function renderDailyWindows() {
       </div>
       <div class="day-slot">${slotText}</div>
       <div class="day-bars">
-        <span class="mini-stat">${t('dayCalm')} ${sc.calm}</span>
-        <span class="mini-stat">${t('dayVis')} ${sc.vis}</span>
+        <span class="mini-stat">${leftLbl} ${sc.calm}</span>
+        <span class="mini-stat">${rightLbl} ${sc.vis}</span>
       </div>
       <div class="day-detail">${detailLine}</div>
     `;
@@ -557,8 +733,8 @@ function highlightActiveDayCard() {
 
 /* ─── Chart Legend & Mode Switching ──────────────────────────────────────── */
 function renderChartLegend() {
-  const langLegends = LEGENDS[state.lang] || LEGENDS.en;
-  const items = langLegends[state.chartMode] || [];
+  const legends = getChartLegends(state.lang, state.mode);
+  const items = legends[state.chartMode] || [];
   $('chart-legend').innerHTML = items.map(it =>
     `<span class="legend-item"><span class="swatch" style="background:${it.color}"></span>${it.label}</span>`
   ).join('');
@@ -566,14 +742,18 @@ function renderChartLegend() {
   if (state.lang === 'zh') {
     $('chart-hint-left').textContent = state.chartMode === 'rain'
       ? '过去 14 天为当地雨量与河流水位站实测，未来 7 天为天气预报。'
-      : '深色区域表示夜间（20:00–06:00），点击图表任意位置可查看当时海况。';
+      : state.chartMode === 'tide'
+        ? '蓝线为潮汐高低变化，橙虚线为大气压（快速下降通常意味着冷锋和变天）。'
+        : '深色区域表示夜间（20:00–06:00），点击图表任意位置可查看当时海况。';
     $('chart-hint-right').textContent = '';
     return;
   }
 
   $('chart-hint-left').textContent = state.chartMode === 'rain'
     ? 'Past 14d uses live GWRC tipping-bucket rain & river flow gauges; future 7d continues seamlessly with ECMWF IFS 9 km.'
-    : 'Shaded bands mark night hours (20:00–06:00). Click any hour to lock the physics inspector.';
+    : state.chartMode === 'tide'
+      ? 'Sea level (Mercator tide+surge) alongside ECMWF IFS 9 km barometric pressure.'
+      : 'Shaded bands mark night hours (20:00–06:00). Click any hour to lock the physics inspector.';
 
   if (state.scoredDataset) {
     const g = state.scoredDataset.gridMeta;
@@ -593,6 +773,7 @@ function renderInspector() {
   const h = ds.scoredHours[state.selectedIdx] || ds.scoredHours[ds.nowIdx];
   const site = ds.site;
   const disp = getSiteDisplay(site, state.lang);
+  const isFish = site.activity === 'fishing';
 
   $('breakdown-time').textContent = `${formatShortDate(h.dateKey, state.lang)} ${h.time.slice(11, 16)} ${ds.timezoneAbbr}`;
   $('site-notes').textContent = disp.notes || '';
@@ -627,19 +808,42 @@ function renderInspector() {
   const okRainGauges = (gm?.rainGauges || []).filter(r => r.ok);
   const okFlowGauges = (gm?.flowGauges || []).filter(r => r.ok);
 
-  const gwrcRainText = okRainGauges.length > 0
-    ? `${okRainGauges.map(r => `${r.label}: ${r.sum14d.toFixed(1)} mm`).join(' · ')} (14d weighted ${gm.past14dGwrcRainSum} mm vs ECMWF ${gm.past14dEcmwfRainSum} mm)`
-    : 'Unavailable — using ECMWF IFS 9 km inland points';
-
-  const gwrcFlowRow = okFlowGauges.length > 0
-    ? `
+  let extraRows = '';
+  if (isFish) {
+    extraRows = `
       <tr>
-        <td>River Flow (14d)</td>
-        <td><span class="model-tag">GWRC Hilltop Live</span></td>
-        <td>${okFlowGauges.map(f => `<span class="mono">${f.latest.toFixed(1)} m³/s</span> <span class="panel-sub">${escapeHtml(f.label)} (14d pk ${f.peak.toFixed(1)}, base ${f.baseFlow})</span>`).join(' · ')}</td>
+        <td>Tide &amp; Sea Level</td>
+        <td><span class="model-tag">Mercator 9 km</span></td>
+        <td class="mono">${h.seaLevelM !== null ? `${h.seaLevelM >= 0 ? '+' : ''}${h.seaLevelM.toFixed(2)} m` : '—'} · ${plainTideEn(h.tideState)} (${h.tideRateMPerHr >= 0 ? '+' : ''}${(h.tideRateMPerHr ?? 0).toFixed(2)} m/h)</td>
       </tr>
-    `
-    : '';
+      <tr>
+        <td>Barometer &amp; Rain</td>
+        <td><span class="model-tag">ECMWF IFS 9 km</span></td>
+        <td class="mono">${h.pressureHpa !== null ? `${h.pressureHpa.toFixed(1)} hPa` : '—'} (${(h.pressureTrend6h ?? 0) >= 0 ? '+' : ''}${h.pressureTrend6h ?? 0} /6h) · Rain ${(h.siteRainMm ?? 0).toFixed(1)} mm/h</td>
+      </tr>
+    `;
+  } else {
+    const gwrcRainText = okRainGauges.length > 0
+      ? `${okRainGauges.map(r => `${r.label}: ${r.sum14d.toFixed(1)} mm`).join(' · ')} (14d weighted ${gm.past14dGwrcRainSum} mm vs ECMWF ${gm.past14dEcmwfRainSum} mm)`
+      : 'Unavailable — using ECMWF IFS 9 km inland points';
+    const gwrcFlowRow = okFlowGauges.length > 0
+      ? `
+        <tr>
+          <td>River Flow (14d)</td>
+          <td><span class="model-tag">GWRC Hilltop Live</span></td>
+          <td>${okFlowGauges.map(f => `<span class="mono">${f.latest.toFixed(1)} m³/s</span> <span class="panel-sub">${escapeHtml(f.label)} (14d pk ${f.peak.toFixed(1)}, base ${f.baseFlow})</span>`).join(' · ')}</td>
+        </tr>
+      `
+      : '';
+    extraRows = `
+      <tr>
+        <td>Rain Gauges (14d)</td>
+        <td><span class="model-tag">${okRainGauges.length > 0 ? 'GWRC Hilltop Live' : 'ECMWF IFS 9 km'}</span></td>
+        <td><span class="mono">${h.rainLoadMm.toFixed(1)} mm</span> load · <span class="panel-sub">${escapeHtml(gwrcRainText)}</span></td>
+      </tr>
+      ${gwrcFlowRow}
+    `;
+  }
 
   $('provenance-body').innerHTML = `
     <tr>
@@ -662,12 +866,7 @@ function renderInspector() {
       <td><span class="model-tag">Mercator 9 km</span></td>
       <td class="mono">${h.currentSpeedKt !== null ? `${h.currentSpeedKt.toFixed(2)} kt (${h.currentSpeedMs.toFixed(2)} m/s) → ${Math.round(h.currentDir ?? 0)}°` : '—'}</td>
     </tr>
-    <tr>
-      <td>Rain Gauges (14d)</td>
-      <td><span class="model-tag">${okRainGauges.length > 0 ? 'GWRC Hilltop Live' : 'ECMWF IFS 9 km'}</span></td>
-      <td><span class="mono">${h.rainLoadMm.toFixed(1)} mm</span> load · <span class="panel-sub">${escapeHtml(gwrcRainText)}</span></td>
-    </tr>
-    ${gwrcFlowRow}
+    ${extraRows}
     <tr>
       <td>Grid Cells</td>
       <td><span class="model-tag">Open-Meteo</span></td>
@@ -680,45 +879,45 @@ function renderInspector() {
 const SLIDERS = [
   {
     key: 'maxComfortWindKt',
-    label: 'Onshore Wind Limit',
+    label: 'Wind Limit',
     min: 8, max: 24, step: 1,
     fmt: v => `${v} kt`,
-    help: 'Onshore wind speed where surface chop becomes uncomfortable.',
+    help: 'Wind speed where surface chop becomes uncomfortable.',
   },
   {
     key: 'maxComfortSwellM',
-    label: 'Exposed Swell Limit',
+    label: 'Swell Limit',
     min: 0.8, max: 2.8, step: 0.1,
     fmt: v => `${v.toFixed(1)} m`,
-    help: 'Exposed swell height where reef surge gets too strong.',
+    help: 'Exposed swell height where surge/seas get too big.',
   },
   {
     key: 'runoffHalfLifeScale',
     label: 'Rain Clearing Time',
     min: 0.5, max: 1.8, step: 0.1,
     fmt: v => `${Math.round(v * 100)}%`,
-    help: 'Scales site runoff half-life (>100% means silt lingers longer).',
+    help: 'Diving only: scales site runoff half-life (>100% = silt lingers).',
   },
   {
     key: 'rainSensitivityScale',
     label: 'Rain Tolerance',
     min: 0.5, max: 1.8, step: 0.1,
     fmt: v => `${Math.round(v * 100)}%`,
-    help: 'Higher = catchment needs more mm of rain to drop visibility.',
+    help: 'Diving only: higher = catchment needs more rain to drop visibility.',
   },
   {
     key: 'swellStirWeight',
     label: '72h Swell Stir Weight',
     min: 0.2, max: 1.8, step: 0.1,
     fmt: v => `${Math.round(v * 100)}%`,
-    help: 'How strongly past 72h swell resuspends seabed sediment.',
+    help: 'Diving only: how strongly past 72h swell resuspends seabed silt.',
   },
   {
     key: 'calmVsVisBias',
     label: 'Calm / Vis Weight',
     min: 0.25, max: 0.75, step: 0.05,
     fmt: v => `${Math.round(v * 100)}/${Math.round((1 - v) * 100)}%`,
-    help: 'Trade-off between prioritizing flat water vs clear visibility.',
+    help: 'Diving only: trade-off between flat water vs clear visibility.',
   },
 ];
 
@@ -771,12 +970,29 @@ document.addEventListener('keydown', e => {
 });
 
 /* ─── Event Wiring ───────────────────────────────────────────────────────── */
-$('lang-en-btn').addEventListener('click', () => applyLanguage('en', { syncUrl: true }));
-$('lang-zh-btn').addEventListener('click', () => applyLanguage('zh', { syncUrl: true }));
+$('lang-en-btn').addEventListener('click', () => {
+  state.lang = 'en';
+  applyModeAndLanguage({ syncUrl: true });
+});
+$('lang-zh-btn').addEventListener('click', () => {
+  state.lang = 'zh';
+  applyModeAndLanguage({ syncUrl: true });
+});
+
+$('mode-diving-btn').addEventListener('click', () => {
+  if (state.mode === 'diving') return;
+  state.mode = 'diving';
+  applyModeAndLanguage({ syncUrl: true, reloadSite: true });
+});
+$('mode-fishing-btn').addEventListener('click', () => {
+  if (state.mode === 'fishing') return;
+  state.mode = 'fishing';
+  applyModeAndLanguage({ syncUrl: true, reloadSite: true });
+});
 
 $('toggle-details-btn').addEventListener('click', () => {
   state.showTechnicalInZh = !state.showTechnicalInZh;
-  applyLanguage(state.lang);
+  applyModeAndLanguage();
 });
 
 $('toggle-lab-btn').addEventListener('click', () => {
@@ -823,7 +1039,7 @@ document.querySelectorAll('.chart-tab').forEach(btn => {
   });
 });
 
-// Custom site modal
+// Custom site modal (saves into whichever mode is currently active!)
 const closeCustomModal = () => $('custom-site-modal').classList.add('hidden');
 $('close-site-modal-btn').addEventListener('click', closeCustomModal);
 $('cancel-site-modal-btn').addEventListener('click', closeCustomModal);
@@ -840,28 +1056,31 @@ $('custom-site-form').addEventListener('submit', e => {
   const catchLon = parseFloat(fd.get('catchLon'));
 
   const id = 'custom-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 24) + '-' + Date.now().toString(36).slice(-3);
+  const isFish = state.mode === 'fishing';
   const site = {
     id,
+    activity: state.mode,
     name,
-    region: state.lang === 'zh' ? '自定义潜点' : 'Custom Dive Site',
+    region: state.lang === 'zh' ? (isFish ? '自定义钓点' : '自定义潜点') : (isFish ? 'Custom Fishing Mark' : 'Custom Dive Site'),
     custom: true,
     siteLat,
     siteLon,
     marineLat: siteLat,
     marineLon: siteLon,
     exposureBearing,
-    exposureHalfAngle: 62,
-    minSwellDiffraction: 0.24,
-    minWindShelter: 0.28,
+    exposureHalfAngle: isFish ? 110 : 62,
+    minSwellDiffraction: isFish ? 0.55 : 0.24,
+    minWindShelter: isFish ? 0.55 : 0.28,
+    maxFishingCurrentKt: 1.7,
     runoffHalfLifeHours,
     swellStirHalfLifeHours: 24,
     rainSensitivityMm: 35,
-    catchments: [{ name: `${name} Catchment`, lat: catchLat, lon: catchLon, weight: 1.0 }],
-    notes: `Custom site facing ${exposureBearing}° (${bearingToCompass(exposureBearing)}) with ${runoffHalfLifeHours}h catchment runoff half-life.`,
+    catchments: isFish ? [] : [{ name: `${name} Catchment`, lat: catchLat, lon: catchLon, weight: 1.0 }],
+    notes: `Custom ${state.mode} spot facing ${exposureBearing}° (${bearingToCompass(exposureBearing)}).`,
     swellmapUrl: `https://www.swellmap.com/boat-forecasts/new-zealand/on-demand?lon=${siteLon}&lat=${siteLat}&dataset=ECMWF`,
   };
   saveCustomSite(site);
-  state.sites = getAllSites();
+  state.sites = getSitesForMode(state.mode);
   closeCustomModal();
   selectSite(site.id, { forceRefresh: true });
 });
@@ -880,7 +1099,6 @@ function escapeHtml(s) {
 
 /* ─── Boot ───────────────────────────────────────────────────────────────── */
 renderTuningControls();
-applyLanguage(state.lang);
-selectSite(state.activeSiteId);
+applyModeAndLanguage({ reloadSite: true });
 loadBeaconHillWebcams($('gw-cam-grid'), $('gw-cam-fallback'), openLightbox);
 refreshToraWebcam($('tora-cam-img'), $('tora-cam-error'));
