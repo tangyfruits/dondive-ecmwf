@@ -1,35 +1,30 @@
 /**
  * High-DPI Canvas timeline charts + Directional Shelter & Vector Compass SVG.
- * Zero external charting libraries — fast, crisp, and tailored for ECMWF dive data.
+ * Supports both English (technical) and Simplified Chinese (plain everyday language).
  */
 
-import { bearingToCompass } from './scoring.js';
+import {
+  compassLabel,
+  formatShortDateLocalized,
+  formatDayLabelLocalized,
+  plainVisLabelZh,
+  STRINGS,
+} from './i18n.js';
 
-const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-const DAYS   = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-
-export function formatShortDate(dateKey) {
-  const [y, m, d] = dateKey.split('-').map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  return `${DAYS[dt.getUTCDay()]} ${d} ${MONTHS[m - 1]}`;
+export function formatShortDate(dateKey, lang = 'en') {
+  return formatShortDateLocalized(dateKey, lang);
 }
 
-export function formatDayLabel(dateKey) {
-  const [y, m, d] = dateKey.split('-').map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  return `${DAYS[dt.getUTCDay()]} ${d}`;
+export function formatDayLabel(dateKey, lang = 'en') {
+  return formatDayLabelLocalized(dateKey, lang);
 }
 
 /**
- * Render an SVG directional compass showing:
- * - The site's exposed ocean arc (shaded teal wedge) vs sheltered land arc
- * - Wind vector (FROM bearing, amber arrow pointing inward)
- * - Swell vector (FROM bearing, cyan arrow pointing inward)
- * - Wind-wave vector (FROM bearing, subtle dashed arrow)
- * - Ocean current vector (TOWARDS bearing, emerald arrow pointing outward from center)
+ * Render an SVG directional compass showing site exposed ocean arc + wind, swell, and current vectors.
  */
-export function renderCompassSvg(site, hour) {
+export function renderCompassSvg(site, hour, lang = 'en') {
   const cx = 110, cy = 110, r = 82;
+  const [cN, cE, cS, cW] = STRINGS[lang]?.cardinals || ['N', 'E', 'S', 'W'];
 
   const degToRad = deg => ((deg - 90) * Math.PI) / 180;
   const pt = (deg, rad) => [
@@ -37,7 +32,6 @@ export function renderCompassSvg(site, hour) {
     +(cy + rad * Math.sin(degToRad(deg))).toFixed(1),
   ];
 
-  // Exposed ocean arc wedge
   const startDeg = site.exposureBearing - site.exposureHalfAngle;
   const endDeg   = site.exposureBearing + site.exposureHalfAngle;
   const [x1, y1] = pt(startDeg, r);
@@ -45,9 +39,6 @@ export function renderCompassSvg(site, hour) {
   const largeArc = site.exposureHalfAngle * 2 > 180 ? 1 : 0;
   const exposedWedge = `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`;
 
-  // Vector arrow helper:
-  // mode='from' draws arrow from outer rim inward toward center (wind, swell)
-  // mode='to' draws arrow from center outward toward rim (ocean current)
   function vectorArrow(deg, color, mode, lenRatio, strokeWidth = 2.5, dash = '') {
     if (deg === null || deg === undefined || !Number.isFinite(deg)) return '';
     const clampedLen = Math.max(0.32, Math.min(1, lenRatio));
@@ -84,61 +75,52 @@ export function renderCompassSvg(site, hour) {
 
   return `
     <svg viewBox="0 0 220 220" class="compass-svg" role="img"
-         aria-label="Directional shelter compass for ${site.name}">
-      <!-- Outer ring & sheltered land background -->
+         aria-label="Directional compass">
       <circle cx="${cx}" cy="${cy}" r="${r}" fill="rgba(16, 30, 44, 0.75)" stroke="rgba(125, 165, 195, 0.22)" stroke-width="1.2" />
-      <!-- Exposed ocean arc -->
       <path d="${exposedWedge}" fill="rgba(56, 189, 248, 0.14)" stroke="rgba(56, 189, 248, 0.45)" stroke-width="1.2" />
-      <!-- Inner reference rings -->
       <circle cx="${cx}" cy="${cy}" r="${r * 0.62}" fill="none" stroke="rgba(125, 165, 195, 0.12)" stroke-dasharray="3 4" />
       <circle cx="${cx}" cy="${cy}" r="${r * 0.30}" fill="none" stroke="rgba(125, 165, 195, 0.10)" />
-      <!-- Crosshairs -->
       <line x1="${cx}" y1="${cy - r}" x2="${cx}" y2="${cy + r}" stroke="rgba(125, 165, 195, 0.10)" />
       <line x1="${cx - r}" y1="${cy}" x2="${cx + r}" y2="${cy}" stroke="rgba(125, 165, 195, 0.10)" />
 
-      <!-- Cardinal labels -->
-      <text x="${cx}" y="19" text-anchor="middle" class="compass-cardinal">N</text>
-      <text x="${cx + r + 15}" y="${cy + 4}" text-anchor="middle" class="compass-cardinal">E</text>
-      <text x="${cx}" y="${cy + r + 17}" text-anchor="middle" class="compass-cardinal">S</text>
-      <text x="${cx - r - 15}" y="${cy + 4}" text-anchor="middle" class="compass-cardinal">W</text>
+      <text x="${cx}" y="19" text-anchor="middle" class="compass-cardinal">${cN}</text>
+      <text x="${cx + r + 15}" y="${cy + 4}" text-anchor="middle" class="compass-cardinal">${cE}</text>
+      <text x="${cx}" y="${cy + r + 17}" text-anchor="middle" class="compass-cardinal">${cS}</text>
+      <text x="${cx - r - 15}" y="${cy + 4}" text-anchor="middle" class="compass-cardinal">${cW}</text>
 
-      <!-- Vectors -->
       ${vectorArrow(hour?.swellDir ?? hour?.waveDir, '#38bdf8', 'from', swellLen, 2.8)}
       ${vectorArrow(hour?.windDir, '#f59e0b', 'from', windLen, 2.4)}
       ${vectorArrow(hour?.currentDir, '#34d399', 'to', currentLen, 2.4)}
 
-      <!-- Center dot -->
       <circle cx="${cx}" cy="${cy}" r="4.5" fill="#e2eff8" stroke="#0c1926" stroke-width="2" />
     </svg>
   `;
 }
 
-/**
- * Interactive high-DPI Canvas chart controller.
- * Supports four specialized views:
- *   - 'scores' : Dive Score + Calmness (Anti-Chop) + Visibility curves
- *   - 'waves'  : ECMWF WAM 9 km wave height vs MFWAM wind-wave chop & primary swell
- *   - 'wind'   : ECMWF IFS 9 km wind & gusts (kt) + Mercator ocean current (kt) + conflict markers
- *   - 'rain'   : Full 14-day historical + 7-day forecast catchment rain bars + decayed runoff load curve
- */
 export class TimelineChart {
   constructor(canvas, { onSelectIndex }) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.onSelectIndex = onSelectIndex;
     this.mode = 'scores';
+    this.lang = 'en';
     this.dataset = null;
     this.selectedIdx = 0;
     this.hoverIdx = null;
     this.sliceStart = 0;
     this.sliceEnd = 0;
-    this.pad = { top: 24, right: 20, bottom: 32, left: 48 };
+    this.pad = { top: 24, right: 20, bottom: 32, left: 52 };
 
     this._bindEvents();
   }
 
   setMode(mode) {
     this.mode = mode;
+    this.render();
+  }
+
+  setLang(lang) {
+    this.lang = lang;
     this.render();
   }
 
@@ -157,10 +139,8 @@ export class TimelineChart {
     if (!this.dataset) return [0, 0];
     const hours = this.dataset.scoredHours;
     if (this.mode === 'rain') {
-      // Full 14d past + 7d forecast catchment rain timeline!
       return [0, hours.length - 1];
     }
-    // For marine/score tracks: show 24h past context + full 7d forecast (where marine exists)
     const firstMarine = hours.findIndex(h => h.hasMarine);
     const start = Math.max(firstMarine >= 0 ? firstMarine : 0, this.dataset.nowIdx - 24);
     return [start, hours.length - 1];
@@ -230,13 +210,12 @@ export class TimelineChart {
     const { top, right, bottom, left } = this.pad;
     const plotW = W - left - right;
     const plotH = H - top - bottom;
-
     const xAt = idx => left + ((idx - start) / n) * plotW;
 
-    // 1. Background daylight/night subtle shading + midnight gridlines
     let lastDate = null;
     const stepDays = this.mode === 'rain' ? 2 : 1;
     let dayCount = 0;
+    let lastLabelRightX = left - 12;
 
     for (let i = start; i <= end; i++) {
       const h = hours[i];
@@ -257,17 +236,19 @@ export class TimelineChart {
         ctx.lineTo(x, top + plotH);
         ctx.stroke();
 
-        if (dayCount % stepDays === 0 && x < W - right - 34) {
+        const lbl = formatDayLabel(h.dateKey, this.lang);
+        ctx.font = '500 11px "JetBrains Mono", "PingFang SC", sans-serif';
+        const lblW = ctx.measureText(lbl).width;
+        if (dayCount % stepDays === 0 && x + 5 >= lastLabelRightX + 10 && x + 5 + lblW < W - right) {
           ctx.fillStyle = '#7e9cb5';
-          ctx.font = '500 11px "JetBrains Mono", ui-monospace, monospace';
           ctx.textAlign = 'left';
-          ctx.fillText(formatDayLabel(h.dateKey), x + 5, H - 10);
+          ctx.fillText(lbl, x + 5, H - 10);
+          lastLabelRightX = x + 5 + lblW;
         }
         dayCount++;
       }
     }
 
-    // 2. Render mode-specific series
     if (this.mode === 'scores') {
       this._drawScoresMode(ctx, hours, start, end, xAt, top, plotW, plotH, left);
     } else if (this.mode === 'waves') {
@@ -278,7 +259,7 @@ export class TimelineChart {
       this._drawRainMode(ctx, hours, start, end, xAt, top, plotW, plotH, left);
     }
 
-    // 3. "Now" vertical reference line
+    // "Now" line
     if (this.dataset.nowIdx >= start && this.dataset.nowIdx <= end) {
       const nx = xAt(this.dataset.nowIdx);
       ctx.save();
@@ -291,13 +272,13 @@ export class TimelineChart {
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.fillStyle = '#d7e8f5';
-      ctx.font = '600 10px "JetBrains Mono", ui-monospace, monospace';
+      ctx.font = '600 10.5px "JetBrains Mono", "PingFang SC", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('NOW', nx, top - 7);
+      ctx.fillText(this.lang === 'zh' ? '现在' : 'NOW', nx, top - 7);
       ctx.restore();
     }
 
-    // 4. Selected hour line
+    // Selected hour line
     if (this.selectedIdx >= start && this.selectedIdx <= end) {
       const sx = xAt(this.selectedIdx);
       ctx.strokeStyle = '#38bdf8';
@@ -308,7 +289,7 @@ export class TimelineChart {
       ctx.stroke();
     }
 
-    // 5. Hover crosshair + compact tooltip
+    // Hover crosshair & tooltip
     if (this.hoverIdx !== null && this.hoverIdx >= start && this.hoverIdx <= end) {
       const hx = xAt(this.hoverIdx);
       ctx.strokeStyle = 'rgba(248, 250, 252, 0.45)';
@@ -317,7 +298,6 @@ export class TimelineChart {
       ctx.moveTo(hx, top);
       ctx.lineTo(hx, top + plotH);
       ctx.stroke();
-
       this._drawTooltip(ctx, hours[this.hoverIdx], hx, top, W, left, right);
     }
 
@@ -325,7 +305,7 @@ export class TimelineChart {
   }
 
   _drawYGrid(ctx, left, top, plotW, plotH, ticks, formatter) {
-    ctx.font = '500 10.5px "JetBrains Mono", ui-monospace, monospace';
+    ctx.font = '500 10.5px "JetBrains Mono", "PingFang SC", sans-serif';
     ctx.textAlign = 'right';
     for (const t of ticks) {
       const y = top + plotH - t.frac * plotH;
@@ -383,7 +363,6 @@ export class TimelineChart {
   }
 
   _drawScoresMode(ctx, hours, start, end, xAt, top, plotW, plotH, left) {
-    // Good threshold band (65..100)
     const y65 = top + plotH * (1 - 0.65);
     ctx.fillStyle = 'rgba(45, 212, 191, 0.05)';
     ctx.fillRect(left, top, plotW, y65 - top);
@@ -391,7 +370,7 @@ export class TimelineChart {
     this._drawYGrid(
       ctx, left, top, plotW, plotH,
       [0, 25, 50, 65, 80, 100].map(v => ({ val: v, frac: v / 100 })),
-      v => `${v}`
+      v => (this.lang === 'zh' ? `${v}分` : `${v}`)
     );
 
     const yOf = val => (val === null || val === undefined ? null : top + plotH - (val / 100) * plotH);
@@ -411,7 +390,7 @@ export class TimelineChart {
     }
     const yMax = Math.ceil(maxVal * 2) / 2 + 0.5;
     const ticks = [0, 0.25, 0.5, 0.75, 1].map(f => ({ val: +(f * yMax).toFixed(1), frac: f }));
-    this._drawYGrid(ctx, left, top, plotW, plotH, ticks, v => `${v.toFixed(1)}m`);
+    this._drawYGrid(ctx, left, top, plotW, plotH, ticks, v => (this.lang === 'zh' ? `${v.toFixed(1)}米` : `${v.toFixed(1)}m`));
 
     const yOf = val => (val === null || val === undefined ? null : top + plotH - (val / yMax) * plotH);
     const ecmwfY = h => yOf(h.ecmwfWaveHeight ?? h.waveHeight);
@@ -429,20 +408,16 @@ export class TimelineChart {
     }
     const yMax = Math.ceil(maxKt / 10) * 10;
     const ticks = [0, 0.25, 0.5, 0.75, 1].map(f => ({ val: Math.round(f * yMax), frac: f }));
-    this._drawYGrid(ctx, left, top, plotW, plotH, ticks, v => `${v}kt`);
+    this._drawYGrid(ctx, left, top, plotW, plotH, ticks, v => (this.lang === 'zh' ? `${v}节` : `${v}kt`));
 
     const yOf = val => (val === null || val === undefined ? null : top + plotH - (val / yMax) * plotH);
     const windY = h => yOf(h.windSpeedKt);
     windY.baseY = top + plotH;
 
-    // Gusts (subtle dashed) & 10m wind (ECMWF IFS 9 km)
     this._drawLine(ctx, hours, start, end, xAt, h => yOf(h.windGustKt), 'rgba(251, 146, 60, 0.55)', 1.3, [3, 3]);
     this._drawLine(ctx, hours, start, end, xAt, windY, '#f59e0b', 2.4, [], 0.12);
-
-    // Ocean current scaled (1 kt current = 10 kt on left axis so it's clearly legible)
     this._drawLine(ctx, hours, start, end, xAt, h => (h.currentSpeedKt !== null ? yOf(h.currentSpeedKt * 10) : null), '#34d399', 2.0);
 
-    // Highlight wind/wave-against-current conflict dots
     for (let i = start; i <= end; i += 2) {
       const h = hours[i];
       if ((h.opposingCurrentFactor ?? 0) > 0.35 && (h.currentSpeedKt ?? 0) >= 0.5) {
@@ -469,9 +444,8 @@ export class TimelineChart {
     }
     const yMaxLoad = Math.ceil(maxLoad / 10) * 10 + 5;
     const ticks = [0, 0.25, 0.5, 0.75, 1].map(f => ({ val: Math.round(f * yMaxLoad), frac: f }));
-    this._drawYGrid(ctx, left, top, plotW, plotH, ticks, v => `${v}mm`);
+    this._drawYGrid(ctx, left, top, plotW, plotH, ticks, v => (this.lang === 'zh' ? `${v}mm` : `${v}mm`));
 
-    // Draw hourly catchment rain bars (vivid blue = GWRC physical gauge, softer cyan = ECMWF forecast)
     const barW = Math.max(1.6, plotW / Math.max(1, end - start));
     for (let i = start; i <= end; i++) {
       const r = hours[i].catchmentRainMm || 0;
@@ -483,13 +457,11 @@ export class TimelineChart {
       ctx.fillRect(xAt(i) - barW * 0.5, top + plotH - barH, barW, barH);
     }
 
-    // Draw exponentially decaying catchment runoff load curve (amber)
     const yOfLoad = val => (val === null || val === undefined ? null : top + plotH - (val / yMaxLoad) * plotH);
     const loadY = h => yOfLoad(h.rainLoadMm);
     loadY.baseY = top + plotH;
     this._drawLine(ctx, hours, start, end, xAt, loadY, '#f59e0b', 2.4, [], 0.13);
 
-    // Overlay live GWRC primary river flow (m³/s) normalized to right-side scale (emerald)
     if (maxFlow > 0) {
       const flowScale = Math.ceil(maxFlow / 10) * 10;
       const yOfFlow = h => {
@@ -501,39 +473,66 @@ export class TimelineChart {
   }
 
   _drawTooltip(ctx, h, hx, top, W, left, right) {
+    const isZh = this.lang === 'zh';
     const lines = [
-      `${formatShortDate(h.dateKey)} ${h.time.slice(11, 16)}`,
+      `${formatShortDate(h.dateKey, this.lang)} ${h.time.slice(11, 16)}`,
     ];
+
     if (this.mode === 'scores' && h.scores) {
-      lines.push(`Dive ${h.scores.overall} · Calm ${h.scores.calm} · Vis ${h.scores.vis} (${h.scores.visEst.label})`);
+      if (isZh) {
+        const vz = plainVisLabelZh(h.scores.vis);
+        lines.push(`综合 ${h.scores.overall}分 · 平稳 ${h.scores.calm} · 清澈 ${h.scores.vis}（${vz.range}）`);
+      } else {
+        lines.push(`Dive ${h.scores.overall} · Calm ${h.scores.calm} · Vis ${h.scores.vis} (${h.scores.visEst.label})`);
+      }
     } else if (this.mode === 'waves') {
-      lines.push(`ECMWF WAM ${(h.ecmwfWaveHeight ?? h.waveHeight ?? 0).toFixed(2)}m · Swell ${(h.swellHeight ?? 0).toFixed(2)}m @ ${Math.round(h.swellPeriod ?? 0)}s ${bearingToCompass(h.swellDir)}`);
-      lines.push(`Wind-wave ${(h.windWaveHeight ?? 0).toFixed(2)}m @ ${(h.windWavePeriod ?? 0).toFixed(1)}s`);
+      if (isZh) {
+        lines.push(`总浪高 ${(h.ecmwfWaveHeight ?? h.waveHeight ?? 0).toFixed(1)}米 · 涌浪 ${(h.swellHeight ?? 0).toFixed(1)}米 (${compassLabel(h.swellDir, 'zh')}向)`);
+        lines.push(`风吹碎浪 ${(h.windWaveHeight ?? 0).toFixed(1)}米`);
+      } else {
+        lines.push(`ECMWF WAM ${(h.ecmwfWaveHeight ?? h.waveHeight ?? 0).toFixed(2)}m · Swell ${(h.swellHeight ?? 0).toFixed(2)}m @ ${Math.round(h.swellPeriod ?? 0)}s ${compassLabel(h.swellDir, 'en')}`);
+        lines.push(`Wind-wave ${(h.windWaveHeight ?? 0).toFixed(2)}m @ ${(h.windWavePeriod ?? 0).toFixed(1)}s`);
+      }
     } else if (this.mode === 'wind') {
-      lines.push(`Wind ${Math.round(h.windSpeedKt ?? 0)}kt (gust ${Math.round(h.windGustKt ?? 0)}kt) ${bearingToCompass(h.windDir)}`);
-      if (h.currentSpeedKt !== null) {
-        lines.push(`Current ${h.currentSpeedKt.toFixed(2)}kt → ${bearingToCompass(h.currentDir)}`);
+      if (isZh) {
+        lines.push(`${compassLabel(h.windDir, 'zh')}风 ${Math.round(h.windSpeedKt ?? 0)}节（阵风 ${Math.round(h.windGustKt ?? 0)}节）`);
+        if (h.currentSpeedKt !== null) {
+          lines.push(`水流 ${h.currentSpeedKt.toFixed(1)}节 → 流向${compassLabel(h.currentDir, 'zh')}`);
+        }
+      } else {
+        lines.push(`Wind ${Math.round(h.windSpeedKt ?? 0)}kt (gust ${Math.round(h.windGustKt ?? 0)}kt) ${compassLabel(h.windDir, 'en')}`);
+        if (h.currentSpeedKt !== null) {
+          lines.push(`Current ${h.currentSpeedKt.toFixed(2)}kt → ${compassLabel(h.currentDir, 'en')}`);
+        }
       }
     } else if (this.mode === 'rain') {
-      const src = h.rainSource === 'gwrc' ? 'GWRC gauge' : 'ECMWF fcst';
-      lines.push(`Rain ${(h.catchmentRainMm ?? 0).toFixed(1)}mm/h (${src}) · Load ${(h.rainLoadMm ?? 0).toFixed(1)}mm`);
-      if (h.primaryFlowM3s !== null && h.primaryFlowM3s !== undefined) {
-        lines.push(`${h.primaryFlowLabel || 'River'}: ${h.primaryFlowM3s.toFixed(1)} m³/s · 72h rain ${(h.rain72h ?? 0).toFixed(1)}mm`);
+      if (isZh) {
+        const src = h.rainSource === 'gwrc' ? '实测' : '预报';
+        lines.push(`降雨 ${(h.catchmentRainMm ?? 0).toFixed(1)}毫米/时 (${src}) · 近3天 ${(h.rain72h ?? 0).toFixed(0)}毫米`);
+        if (h.primaryFlowM3s !== null && h.primaryFlowM3s !== undefined) {
+          lines.push(`附近河流水量: ${h.primaryFlowM3s.toFixed(1)} m³/s`);
+        }
       } else {
-        lines.push(`72h catchment sum: ${(h.rain72h ?? 0).toFixed(1)}mm (ECMWF est ${(h.ecmwfCatchmentRainMm ?? 0).toFixed(1)}mm/h)`);
+        const src = h.rainSource === 'gwrc' ? 'GWRC gauge' : 'ECMWF fcst';
+        lines.push(`Rain ${(h.catchmentRainMm ?? 0).toFixed(1)}mm/h (${src}) · Load ${(h.rainLoadMm ?? 0).toFixed(1)}mm`);
+        if (h.primaryFlowM3s !== null && h.primaryFlowM3s !== undefined) {
+          lines.push(`${h.primaryFlowLabel || 'River'}: ${h.primaryFlowM3s.toFixed(1)} m³/s · 72h rain ${(h.rain72h ?? 0).toFixed(1)}mm`);
+        } else {
+          lines.push(`72h catchment sum: ${(h.rain72h ?? 0).toFixed(1)}mm`);
+        }
       }
     }
 
-    ctx.font = '500 11px "JetBrains Mono", ui-monospace, monospace';
+    ctx.font = '500 11.5px "JetBrains Mono", "PingFang SC", sans-serif';
     const maxW = Math.max(...lines.map(l => ctx.measureText(l).width));
     const boxW = maxW + 18;
-    const boxH = lines.length * 16 + 12;
+    const boxH = lines.length * 17 + 12;
     let bx = hx + 10;
     if (bx + boxW > W - right) bx = hx - boxW - 10;
     bx = Math.max(left, bx);
     const by = top + 6;
 
-    ctx.fillStyle = 'rgba(10, 22, 34, 0.94)';
+    ctx.fillStyle = 'rgba(10, 22, 34, 0.95)';
     ctx.strokeStyle = 'rgba(56, 189, 248, 0.4)';
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -543,8 +542,8 @@ export class TimelineChart {
 
     ctx.textAlign = 'left';
     lines.forEach((line, idx) => {
-      ctx.fillStyle = idx === 0 ? '#e6f2fa' : '#9cc2dd';
-      ctx.fillText(line, bx + 9, by + 17 + idx * 16);
+      ctx.fillStyle = idx === 0 ? '#e6f2fa' : '#b7d4ea';
+      ctx.fillText(line, bx + 9, by + 18 + idx * 17);
     });
   }
 }

@@ -25,7 +25,7 @@
   --rating-marginal: #f59e0b;
   --rating-poor:     #f87171;
 
-  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans: 'Plus Jakarta Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --r-sm: 8px;
@@ -943,3 +943,139 @@ body {
   padding-top: 0.5rem;
   border-top: 1px solid var(--border);
 }
+
+/* ─── Language Switch (EN / 中文) ────────────────────────────────────────── */
+.lang-switch {
+  display: inline-flex;
+  align-items: center;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.lang-btn {
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: transparent;
+  border: none;
+  border-radius: 999px;
+  padding: 0.28rem 0.72rem;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.lang-btn:hover { color: var(--text); }
+
+.lang-btn.active {
+  background: #0d4b6e;
+  color: #f0f9ff;
+}
+
+/* ─── Hero Verdict Pill (Clear Go / Caution / Avoid) ─────────────────────── */
+.hero-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem 0.9rem;
+  margin-bottom: 0.5rem;
+}
+
+.hero-title-row .hero-title {
+  margin-bottom: 0;
+}
+
+.verdict-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.92rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  padding: 0.3rem 0.85rem;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid currentColor;
+  white-space: nowrap;
+}
+
+.day-verdict {
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  background: rgba(148, 194, 226, 0.1);
+}
+
+/* ─── Plain-Language Checklist (Simplified Chinese Friendly View) ────────── */
+.checklist-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.85rem;
+}
+
+.checklist-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  padding: 0.85rem 0.95rem;
+  border-radius: var(--r-md);
+  background: rgba(7, 17, 26, 0.52);
+  border: 1px solid var(--border);
+}
+
+.checklist-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-top: 0.42rem;
+  flex-shrink: 0;
+}
+
+.checklist-dot.good { background: var(--rating-epic); }
+.checklist-dot.warn { background: var(--rating-marginal); }
+.checklist-dot.bad  { background: var(--rating-poor); }
+
+.checklist-item-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 0.18rem;
+}
+
+.checklist-item-text {
+  font-size: 0.88rem;
+  color: var(--text-soft);
+  line-height: 1.55;
+}
+
+.details-toggle-wrap {
+  display: flex;
+  justify-content: center;
+}
+
+/* Slightly roomier & more legible typography when viewing in Simplified Chinese */
+html[lang="zh-Hans"] .hero-summary {
+  font-size: 1.04rem;
+  line-height: 1.7;
+  color: var(--text);
+}
+
+html[lang="zh-Hans"] .verdict-pill {
+  font-size: 1rem;
+  padding: 0.34rem 0.95rem;
+}
+
+html[lang="zh-Hans"] .meter-name,
+html[lang="zh-Hans"] .q-label {
+  font-size: 0.84rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+html[lang="zh-Hans"] .q-value {
+  font-size: 1.02rem;
+}
+
