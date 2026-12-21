@@ -1,0 +1,54 @@
+name: Daily Discord Forecast Alert
+
+on:
+  schedule:
+    # 18:00 UTC = 7:00 AM NZDT (summer) / 6:00 AM NZST (winter)
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+    inputs:
+      always_send:
+        description: 'Send even if no Good (>= threshold) windows exist'
+        type: boolean
+        default: true
+      threshold:
+        description: 'Minimum score to trigger alert (0-100)'
+        type: string
+        default: '65'
+      days:
+        description: 'How many upcoming days to scan (1-7)'
+        type: string
+        default: '4'
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Refresh GWRC gauges & SwellMap/MetService benchmarks
+        run: |
+          python3 tools/fetch_gwrc_snapshot.py || true
+          python3 tools/fetch_benchmarks.py || true
+
+      - name: Send Discord forecast alert
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          ALWAYS_SEND: ${{ inputs.always_send || 'false' }}
+          THRESHOLD: ${{ inputs.threshold || '65' }}
+          DAYS: ${{ inputs.days || '4' }}
+        run: |
+          if [ -z "$DISCORD_WEBHOOK_URL" ]; then
+            echo "DISCORD_WEBHOOK_URL secret is not configured; skipping."
+            exit 0
+          fi
+          MODE_FLAG="--only-when-good"
+          if [ "$ALWAYS_SEND" = "true" ]; then
+            MODE_FLAG="--always"
+          fi
+          node tools/notify_discord.mjs "$MODE_FLAG" --threshold "$THRESHOLD" --days "$DAYS"

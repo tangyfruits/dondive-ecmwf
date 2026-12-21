@@ -68,7 +68,7 @@ const state = {
   benchmarks: null,
   selectedIdx: 0,
   chartMode: 'scores',
-  scheduleStep: '3h', // '3h' | '1h'
+  scheduleStep: '1h', // '1h' | '3h'
   tuning: loadTuning(),
 };
 
@@ -843,12 +843,21 @@ function renderDailyWindows() {
     `;
     card.addEventListener('click', () => {
       state.selectedIdx = win.bestIdx;
+      if (state.scheduleStep !== '1h') {
+        state.scheduleStep = '1h';
+        document.querySelectorAll('.chart-tab[data-step]').forEach(b => {
+          const active = b.dataset.step === '1h';
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-selected', String(active));
+        });
+      }
       chart.setSelectedIndex(win.bestIdx);
       renderHero();
       renderDaySchedule();
       renderPlainChecklist();
       renderInspector();
       highlightActiveDayCard();
+      $('day-schedule-panel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     });
     strip.appendChild(card);
   }
