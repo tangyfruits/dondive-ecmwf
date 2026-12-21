@@ -186,6 +186,13 @@ body {
   flex-wrap: wrap;
 }
 
+.ref-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+}
+
 .site-tabs {
   display: flex;
   align-items: center;

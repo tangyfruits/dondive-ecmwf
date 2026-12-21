@@ -188,8 +188,8 @@ export const FISHING_SITES = [
     marineLon: 174.664,
     exposureBearing: 315,      // Exposed across Cook Strait from all directions
     exposureHalfAngle: 150,
-    minSwellDiffraction: 0.85, // Open offshore bank — minimal land shelter
-    minWindShelter: 0.85,
+    minSwellDiffraction: 0.90, // Open offshore bank — virtually zero land shelter
+    minWindShelter: 0.92,
     maxFishingCurrentKt: 1.5,  // Deep drop (80m+) — hard to hold bottom above 1.5 kt
     runoffHalfLifeHours: 24,
     swellStirHalfLifeHours: 18,
@@ -197,8 +197,9 @@ export const FISHING_SITES = [
     catchments: [],
     gwrcRainGauges: [],
     gwrcFlowGauges: [],
-    notes: 'Deep offshore Cook Strait bank WNW of Mana Island (41°01.3′S, 174°39.9′E, ~78–110 m). Classic hapuka, bluenose, terakihi & kingfish ground. Completely exposed to Cook Strait wind, swell, and strong tidal drift — needs light winds (< 15 kt) and manageable current to hold bottom safely.',
+    notes: 'Deep offshore Cook Strait bank WNW of Mana Island (41°01.3′S, 174°39.9′E, ~78–110 m). Classic hapuka, bluenose, terakihi & kingfish ground. Completely exposed to Cook Strait wind, swell, and strong tidal drift — needs light winds (< 10–12 kt) and manageable current to hold bottom safely.',
     swellmapUrl: 'https://www.swellmap.com/boat-forecasts/new-zealand/on-demand?lon=174.664&lat=-41.022&dataset=ECMWF',
+    metserviceUrl: 'https://www.metservice.com/marine/regions/kapiti-wellington/boating/locations/78-metre-rise',
     webcamGroup: 'gw',
   },
   {
@@ -212,10 +213,10 @@ export const FISHING_SITES = [
     siteLon: 174.816,
     marineLat: -40.969,
     marineLon: 174.816,
-    exposureBearing: 300,      // Open W/NW/SW; slight distant coast shelter from E
-    exposureHalfAngle: 130,
-    minSwellDiffraction: 0.72,
-    minWindShelter: 0.72,
+    exposureBearing: 300,      // Open W/NW/SW; minimal distant coast shelter from E
+    exposureHalfAngle: 135,
+    minSwellDiffraction: 0.82,
+    minWindShelter: 0.85,
     maxFishingCurrentKt: 1.7,  // Steep pinnacle creates strong rips & overfalls
     runoffHalfLifeHours: 24,
     swellStirHalfLifeHours: 18,
@@ -225,6 +226,7 @@ export const FISHING_SITES = [
     gwrcFlowGauges: [],
     notes: 'Offshore reef midway between Kapiti and Mana Islands (40°58.1′S, 174°49.0′E), rising sharply from ~80 m to 15 m. Prime kingfish, terakihi, blue cod & snapper mark. Watch steep wind-against-tide chop over the shallow peak.',
     swellmapUrl: 'https://www.swellmap.com/boat-forecasts/new-zealand/on-demand?lon=174.816&lat=-40.969&dataset=ECMWF',
+    metserviceUrl: 'https://www.metservice.com/marine/regions/kapiti-wellington/boating/locations/hunter-bank',
     webcamGroup: 'gw',
   },
   {
@@ -233,15 +235,15 @@ export const FISHING_SITES = [
     name: 'Karori Light',
     region: 'Cook Strait · Karori Rip',
     depthLabel: '15–60 m',
-    openOcean: false,
+    openOcean: true,           // Cook Strait funnels BOTH N/NW and S/SW right across Karori Rock
     siteLat: -41.345,
     siteLon: 174.651,
     marineLat: -41.355,
     marineLon: 174.640,
-    exposureBearing: 225,      // Faces SW into Cook Strait; sheltered only in light NE/E
-    exposureHalfAngle: 85,
-    minSwellDiffraction: 0.45,
-    minWindShelter: 0.42,
+    exposureBearing: 250,      // Exposed to Cook Strait NW/N and S/SW funnels; only slight shelter in light E
+    exposureHalfAngle: 145,
+    minSwellDiffraction: 0.80,
+    minWindShelter: 0.85,
     maxFishingCurrentKt: 1.9,  // Famous Karori Rip — extreme standing waves when wind opposes tide
     runoffHalfLifeHours: 24,
     swellStirHalfLifeHours: 18,
@@ -249,8 +251,9 @@ export const FISHING_SITES = [
     catchments: [],
     gwrcRainGauges: [],
     gwrcFlowGauges: [],
-    notes: 'Karori Rock Lighthouse on Wellington’s SW corner (41°20.7′S, 174°39.1′E). Productive kingfish, blue cod & terakihi around the reef edge, but infamous for the Karori Rip — avoid whenever strong wind opposes the tidal current.',
+    notes: 'Karori Rock Lighthouse on Wellington’s SW corner (41°20.7′S, 174°39.1′E). Productive kingfish, blue cod & terakihi around the reef edge, but exposed to both Cook Strait northerly and southerly funnels plus the infamous Karori Rip — avoid whenever wind exceeds 12 kt or opposes the tide.',
     swellmapUrl: 'https://www.swellmap.com/boat-forecasts/new-zealand/on-demand?lon=174.640&lat=-41.355&dataset=ECMWF',
+    metserviceUrl: 'https://www.metservice.com/marine/regions/kapiti-wellington/boating/locations/karori-light',
     webcamGroup: 'gw',
   },
   {
@@ -264,10 +267,10 @@ export const FISHING_SITES = [
     siteLon: 174.685,
     marineLat: -41.215,
     marineLon: 174.650,
-    exposureBearing: 295,      // Faces WNW; good shelter in S/SE/E
-    exposureHalfAngle: 65,
-    minSwellDiffraction: 0.32,
-    minWindShelter: 0.34,
+    exposureBearing: 295,      // Faces WNW; partial inshore lee in light S/SE/E, still gusty offshore
+    exposureHalfAngle: 95,
+    minSwellDiffraction: 0.72,
+    minWindShelter: 0.75,
     maxFishingCurrentKt: 1.8,
     runoffHalfLifeHours: 24,
     swellStirHalfLifeHours: 18,
@@ -275,8 +278,9 @@ export const FISHING_SITES = [
     catchments: [],
     gwrcRainGauges: [],
     gwrcFlowGauges: [],
-    notes: 'Makara Beach launch, fenceline reef & Boom Rock approaches (41°12.9′S, 174°41.1′E). Great snapper, blue cod & kingfish fishing. Sheltered from S/SE/E winds when Cook Strait south coast is blown out; rough in NW/W.',
+    notes: 'Makara Beach launch, fenceline reef & Boom Rock approaches (41°12.9′S, 174°41.1′E). Great snapper, blue cod & kingfish fishing. Partial lee in light S/SE winds compared to the open Strait, though gusts still wrap off the hills and Boom Rock; rough in any NW/W.',
     swellmapUrl: 'https://www.swellmap.com/boat-forecasts/new-zealand/on-demand?lon=174.650&lat=-41.215&dataset=ECMWF',
+    metserviceUrl: 'https://www.metservice.com/marine/regions/kapiti-wellington/boating/locations/makara',
     webcamGroup: 'gw',
   },
 ];

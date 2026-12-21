@@ -195,6 +195,7 @@ function applyModeAndLanguage({ syncUrl = false, reloadSite = false } = {}) {
   $('toggle-lab-btn').textContent = t('modelLabBtn');
   $('refresh-btn-label').textContent = t('refreshBtn');
   $('swellmap-ref-link').textContent = t('compareSwellmap');
+  $('metservice-ref-link').textContent = t('compareMetservice');
 
   $('overall-caption').textContent = isFish ? t('fishScoreCaption') : t('diveScoreCaption');
   $('calm-title').textContent = isFish ? t('boatSeaTitle') : t('calmTitle');
@@ -343,6 +344,14 @@ async function selectSite(siteId, { forceRefresh = false } = {}) {
     refLink.classList.remove('hidden');
   } else {
     refLink.classList.add('hidden');
+  }
+
+  const msLink = $('metservice-ref-link');
+  if (site.metserviceUrl) {
+    msLink.href = site.metserviceUrl;
+    msLink.classList.remove('hidden');
+  } else {
+    msLink.classList.add('hidden');
   }
 
   $('error-banner').classList.add('hidden');
@@ -512,7 +521,8 @@ function renderHero() {
     } else {
       $('hero-summary').textContent = sc.summary;
       $('calm-score').textContent = `${sc.calm}/100`;
-      $('calm-note').textContent = `${site.openOcean ? 'Open Cook Strait' : windShelterLabel(h.windDir, site)} · steepness ${(h.waveSteepness * 100).toFixed(1)}%`;
+      const msEq = sc.boatingRating10 ? `Boating eq. ${sc.boatingRating10}/10 · ` : '';
+      $('calm-note').textContent = `${msEq}${site.openOcean ? 'Open Cook Strait' : windShelterLabel(h.windDir, site)} · steepness ${(h.waveSteepness * 100).toFixed(1)}%`;
       $('vis-score').textContent = `${sc.vis}/100`;
       $('vis-note').textContent = `${h.driftLabel || 'Drift'} · ${plainTideEn(h.tideState)}`;
 
@@ -673,7 +683,8 @@ function renderDailyWindows() {
   for (const win of ds.dailyWindows) {
     const bh = win.bestHour;
     const sc = bh.scores;
-    const vInfo = verdictInfo(sc.overall, state.lang, isFish ? 'fishing' : 'diving');
+    const dayScore = isFish && win.windowScore !== undefined ? win.windowScore : sc.overall;
+    const vInfo = verdictInfo(dayScore, state.lang, isFish ? 'fishing' : 'diving');
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'day-card';
@@ -683,15 +694,16 @@ function renderDailyWindows() {
       ? `${t('dayPeak')} ${pad2(win.windowStart)}:00`
       : `${t('dayBest')} ${pad2(win.windowStart)}:00–${pad2(win.windowEnd)}:00`;
 
+    const cardWaveM = Math.max(bh.ecmwfWaveHeight ?? 0, bh.mfwamWaveHeight ?? 0, bh.waveHeight ?? 0);
     let detailLine;
     if (isFish) {
       detailLine = isZh
-        ? `${plainWindStrengthZh(bh.windSpeedKt)} · ${(bh.waveHeight ?? 0).toFixed(1)}米 · ${(bh.currentSpeedKt ?? 0).toFixed(1)}节流`
-        : `${Math.round(bh.windSpeedKt ?? 0)}kt ${bearingToCompass(bh.windDir)} · ${(bh.waveHeight ?? 0).toFixed(1)}m · ${(bh.currentSpeedKt ?? 0).toFixed(1)}kt`;
+        ? `${plainWindStrengthZh(bh.windSpeedKt)} · ${cardWaveM.toFixed(1)}米 · ${(bh.currentSpeedKt ?? 0).toFixed(1)}节流`
+        : `${Math.round(bh.windSpeedKt ?? 0)}kt ${bearingToCompass(bh.windDir)} · ${cardWaveM.toFixed(1)}m · ${(bh.currentSpeedKt ?? 0).toFixed(1)}kt`;
     } else {
       detailLine = isZh
-        ? `${plainWindStrengthZh(bh.windSpeedKt)} · ${(bh.waveHeight ?? 0).toFixed(1)}米 · ${plainVisLabelZh(sc.vis).compact}`
-        : `${Math.round(bh.windSpeedKt ?? 0)}kt ${bearingToCompass(bh.windDir)} · ${(bh.waveHeight ?? 0).toFixed(1)}m · ${sc.visEst.label}`;
+        ? `${plainWindStrengthZh(bh.windSpeedKt)} · ${cardWaveM.toFixed(1)}米 · ${plainVisLabelZh(sc.vis).compact}`
+        : `${Math.round(bh.windSpeedKt ?? 0)}kt ${bearingToCompass(bh.windDir)} · ${cardWaveM.toFixed(1)}m · ${sc.visEst.label}`;
     }
 
     const leftLbl = isFish ? t('dayBoat') : t('dayCalm');
@@ -700,7 +712,7 @@ function renderDailyWindows() {
     card.innerHTML = `
       <div class="day-card-top">
         <span class="day-name">${formatDayLabel(win.dateKey, state.lang)}</span>
-        <span class="day-verdict" style="color:${vInfo.color}">${isZh ? `${vInfo.short} ${sc.overall}` : sc.overall}</span>
+        <span class="day-verdict" style="color:${vInfo.color}">${isZh ? `${vInfo.short} ${dayScore}` : dayScore}</span>
       </div>
       <div class="day-slot">${slotText}</div>
       <div class="day-bars">

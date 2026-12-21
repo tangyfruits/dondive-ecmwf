@@ -28,9 +28,14 @@ function toNum(v) {
 }
 
 async function fetchAtmosphericBatch(site) {
+  const isFishing = site.activity === 'fishing';
   const points = [
-    { lat: site.siteLat, lon: site.siteLon, label: 'site' },
-    ...site.catchments.map(c => ({ lat: c.lat, lon: c.lon, label: c.name })),
+    {
+      lat: isFishing ? (site.marineLat ?? site.siteLat) : site.siteLat,
+      lon: isFishing ? (site.marineLon ?? site.siteLon) : site.siteLon,
+      label: 'site',
+    },
+    ...(site.catchments || []).map(c => ({ lat: c.lat, lon: c.lon, label: c.name })),
   ];
 
   const lats = points.map(p => p.lat.toFixed(4)).join(',');
@@ -55,6 +60,12 @@ async function fetchAtmosphericBatch(site) {
     forecast_days: '7',
     timezone: 'Pacific/Auckland',
   });
+  // Open-Meteo defaults to cell_selection=land, which applies terrestrial surface
+  // friction to coastal cells (halving wind at Hunter Bank, Karori Light, Makara).
+  // Use ocean grid cells for boat fishing marks so winds match open Cook Strait.
+  if (isFishing) {
+    params.set('cell_selection', 'sea');
+  }
 
   const url = `${FORECAST_BASE}?${params.toString()}`;
   const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
