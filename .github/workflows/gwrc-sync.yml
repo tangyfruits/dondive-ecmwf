@@ -18,12 +18,15 @@ jobs:
       - name: Fetch latest 14-day GWRC Hilltop gauges
         run: python3 tools/fetch_gwrc_snapshot.py
 
-      - name: Commit updated snapshot if changed
+      - name: Fetch latest SwellMap & MetService benchmark ratings
+        run: python3 tools/fetch_benchmarks.py
+
+      - name: Commit updated snapshots if changed
         run: |
-          if [ -n "$(git status --porcelain data/gwrc-latest.json)" ]; then
+          if [ -n "$(git status --porcelain data/gwrc-latest.json data/benchmarks-latest.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add data/gwrc-latest.json
-            git commit -m "chore: update GWRC Hilltop 14d rain & river flow snapshot"
+            git add data/gwrc-latest.json data/benchmarks-latest.json
+            git commit -m "chore: update GWRC gauges & SwellMap/MetService snapshots"
             git push
           fi

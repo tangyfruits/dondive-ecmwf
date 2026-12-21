@@ -46,6 +46,7 @@ export const SITES = [
     ],
     notes: 'Eastern headland of Wellington Harbour entrance (41.360°S, 174.848°E). Sheltered in light NE/E winds; exposed to southerly/SW swells and strong tidal flow through the entrance. Uses live GWRC Hutt & Wainuiomata gauges for past 14d ground truth — Beacon Hill webcams look directly across at Pencarrow.',
     swellmapUrl: 'https://www.swellmap.com/boat-forecasts/new-zealand/on-demand?lon=174.848&lat=-41.360&dataset=ECMWF',
+    metserviceUrl: 'https://www.metservice.com/marine/regions/kapiti-wellington/boating/locations/five-mile-reef',
     webcamGroup: 'gw',
   },
   {
@@ -78,6 +79,7 @@ export const SITES = [
     ],
     notes: 'Classic Wellington marine reserve. Northerlies blow offshore and flatten chop; southerlies and harbour runoff from heavy Hutt/city rain quickly drop visibility.',
     swellmapUrl: 'https://www.swellmap.com/boat-forecasts/new-zealand/on-demand?lon=174.773&lat=-41.351&dataset=ECMWF',
+    metserviceUrl: 'https://www.metservice.com/marine/regions/kapiti-wellington/boating/locations/owhiro-bay',
     webcamGroup: 'gw',
   },
   {
@@ -112,6 +114,7 @@ export const SITES = [
     ],
     notes: 'Original DonDive SwellMap coordinates. Sheltered from NW wind, but directly in the path of Hutt River outflow after rain and strong harbour entrance tidal currents.',
     swellmapUrl: 'https://www.swellmap.com/boat-forecasts/new-zealand/on-demand?lon=174.854&lat=-41.347&dataset=ECMWF',
+    metserviceUrl: 'https://www.metservice.com/marine/regions/kapiti-wellington/boating/locations/five-mile-reef',
     webcamGroup: 'gw',
   },
   {
@@ -142,6 +145,7 @@ export const SITES = [
     gwrcFlowGauges: [],
     notes: 'Exposed eastern Wairarapa reef coast. Best in light W/NW offshore winds after several dry days on the Awhea at Stoney Creek gauge with low easterly/southerly swell.',
     swellmapUrl: 'https://www.swellmap.com/boat-forecasts/new-zealand/on-demand?lon=175.515&lat=-41.522&dataset=ECMWF',
+    metserviceUrl: 'https://www.metservice.com/marine/regions/kapiti-wellington/boating/locations/cape-palliser',
     webcamGroup: 'tora',
   },
   {
@@ -170,6 +174,7 @@ export const SITES = [
     gwrcFlowGauges: [],
     notes: 'Opposite aspect to the South Coast — often diveable in SE/S winds when Pencarrow and Taputeranga are blown out. Watch Cook Strait tidal currents.',
     swellmapUrl: 'https://www.swellmap.com/boat-forecasts/new-zealand/on-demand?lon=174.660&lat=-41.215&dataset=ECMWF',
+    metserviceUrl: 'https://www.metservice.com/marine/regions/kapiti-wellington/boating/locations/makara',
     webcamGroup: 'gw',
   },
 ];

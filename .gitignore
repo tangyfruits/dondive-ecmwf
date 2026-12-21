@@ -16,3 +16,4 @@ build/
 collector/data/
 data/*
 !data/gwrc-latest.json
+!data/benchmarks-latest.json

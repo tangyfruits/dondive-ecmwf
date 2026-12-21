@@ -16,6 +16,15 @@ import {
 import { TimelineChart, renderCompassSvg, formatShortDate, formatDayLabel } from './charts.js';
 import { loadBeaconHillWebcams, refreshToraWebcam } from './webcams.js';
 import {
+  loadBenchmarks,
+  getBenchmarkForHour,
+  getBenchmarkForDay,
+  ratingBandEn,
+  ratingBandZh,
+  ratingColor10,
+  formatRating10,
+} from './benchmarks.js';
+import {
   getInitialLang,
   saveLang,
   getInitialMode,
@@ -56,6 +65,7 @@ const state = {
   activeSiteId: initialMode === 'fishing' ? '78m-rise' : 'pencarrow',
   rawDataset: null,
   scoredDataset: null,
+  benchmarks: null,
   selectedIdx: 0,
   chartMode: 'scores',
   tuning: loadTuning(),
@@ -360,7 +370,12 @@ async function selectSite(siteId, { forceRefresh = false } = {}) {
   $('refresh-btn').classList.add('spinning');
 
   try {
-    state.rawDataset = await fetchSiteDataset(site, { forceRefresh });
+    const [dataset, benchmarks] = await Promise.all([
+      fetchSiteDataset(site, { forceRefresh }),
+      loadBenchmarks({ forceRefresh }),
+    ]);
+    state.rawDataset = dataset;
+    if (benchmarks) state.benchmarks = benchmarks;
     recomputeAndRender({ resetSelection: true });
     updateStatusBadge();
   } catch (err) {
@@ -454,6 +469,8 @@ function renderHero() {
     $('vis-fill').style.width = '0%';
     $('vis-note').textContent = '';
     $('quick-metrics').innerHTML = '';
+    $('benchmark-strip').classList.add('hidden');
+    $('benchmark-strip').innerHTML = '';
     $('compass-slot').innerHTML = renderCompassSvg(site, h, state.lang);
     $('compass-caption').textContent = '';
     return;
@@ -631,6 +648,89 @@ function renderHero() {
   }
 
   $('compass-slot').innerHTML = renderCompassSvg(site, h, state.lang);
+  renderHeroBenchmarks(site, h);
+}
+
+function renderHeroBenchmarks(site, h) {
+  const wrap = $('benchmark-strip');
+  if (!wrap) return;
+  const bm = getBenchmarkForHour(state.benchmarks, site.id, h.dateKey, h.localHour);
+  if (!bm || (!bm.swellmap && !bm.metservice)) {
+    wrap.classList.add('hidden');
+    wrap.innerHTML = '';
+    return;
+  }
+
+  const isZh = state.lang === 'zh';
+  const cards = [];
+
+  if (bm.swellmap) {
+    const sm = bm.swellmap;
+    const col = ratingColor10(sm.rating);
+    const band = isZh ? ratingBandZh(sm.rating) : ratingBandEn(sm.rating);
+    const metaParts = [`${pad2(sm.hour)}:00`];
+    if (sm.windKt !== null) metaParts.push(isZh ? `${sm.windKt}节风` : `${sm.windKt} kt`);
+    if (sm.seaM !== null)   metaParts.push(isZh ? `${sm.seaM.toFixed(1)}米浪` : `${sm.seaM.toFixed(1)} m sea`);
+    cards.push(`
+      <a class="bench-card" href="${escapeHtml(sm.url || site.swellmapUrl || '#')}" target="_blank" rel="noopener noreferrer">
+        <div class="bench-left">
+          <span class="bench-source">${isZh ? 'SwellMap 船况' : 'SwellMap (ECMWF)'} <span style="color:var(--accent);font-weight:500;">↗</span></span>
+          <span class="bench-meta">${escapeHtml(metaParts.join(' · '))}</span>
+        </div>
+        <div class="bench-right">
+          <span class="bench-score" style="color:${col}">${formatRating10(sm.rating)}<span class="bench-scale">/10</span></span>
+          <span class="bench-band" style="color:${col}">${escapeHtml(band)}</span>
+        </div>
+      </a>
+    `);
+  }
+
+  if (bm.metservice) {
+    const ms = bm.metservice;
+    const col = ratingColor10(ms.rating);
+    const band = isZh ? ratingBandZh(ms.rating) : (ms.label || ratingBandEn(ms.rating));
+    const spotNote = ms.isNearest && ms.locationName
+      ? (isZh ? `邻近 ${ms.locationName}` : `Nearest: ${ms.locationName}`)
+      : (ms.locationName || '');
+    const metaParts = [`${pad2(ms.hour)}:00`];
+    if (ms.wind) metaParts.push(isZh ? `${ms.wind} 风` : `${ms.wind} kt`);
+    if (ms.sea)  metaParts.push(ms.sea);
+    if (spotNote && ms.isNearest) metaParts.push(spotNote);
+    cards.push(`
+      <a class="bench-card" href="${escapeHtml(ms.url || site.metserviceUrl || '#')}" target="_blank" rel="noopener noreferrer">
+        <div class="bench-left">
+          <span class="bench-source">${isZh ? 'MetService 船况' : 'MetService Boating'} <span style="color:var(--accent);font-weight:500;">↗</span></span>
+          <span class="bench-meta">${escapeHtml(metaParts.join(' · '))}</span>
+        </div>
+        <div class="bench-right">
+          <span class="bench-score" style="color:${col}">${formatRating10(ms.rating)}<span class="bench-scale">/10</span></span>
+          <span class="bench-band" style="color:${col}">${escapeHtml(band)}</span>
+        </div>
+      </a>
+    `);
+  }
+
+  const headLeft = isZh
+    ? '第三方船况评分参考（当前所选时段）'
+    : 'Compare with SwellMap & MetService (nearest 3h slot)';
+  let headRight = '';
+  if (bm.generatedAt) {
+    const syncTime = new Date(bm.generatedAt).toLocaleTimeString('en-NZ', {
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone: 'Pacific/Auckland',
+    });
+    headRight = isZh ? `同步于 ${syncTime}` : `Synced ${syncTime} NZ`;
+  }
+
+  wrap.innerHTML = `
+    <div class="benchmark-head">
+      <span>${escapeHtml(headLeft)}</span>
+      <span>${escapeHtml(headRight)}</span>
+    </div>
+    <div class="benchmark-cards">${cards.join('')}</div>
+  `;
+  wrap.classList.remove('hidden');
 }
 
 function meterColor(val) {
@@ -709,6 +809,18 @@ function renderDailyWindows() {
     const leftLbl = isFish ? t('dayBoat') : t('dayCalm');
     const rightLbl = isFish ? t('dayFish') : t('dayVis');
 
+    const dayBm = getBenchmarkForDay(state.benchmarks, ds.site.id, win.dateKey, isFish ? 'fishing' : 'diving');
+    let benchRowHtml = '';
+    if (dayBm && (dayBm.swellmap || dayBm.metservice)) {
+      const smHtml = dayBm.swellmap
+        ? `<span class="bench-chip" title="SwellMap best daylight rating (1–10)">SM <strong style="color:${ratingColor10(dayBm.swellmap.rating)}">${formatRating10(dayBm.swellmap.rating)}</strong></span>`
+        : `<span class="bench-chip">SM —</span>`;
+      const msHtml = dayBm.metservice
+        ? `<span class="bench-chip" title="MetService Boating best daylight rating (1–10)">MS <strong style="color:${ratingColor10(dayBm.metservice.rating)}">${formatRating10(dayBm.metservice.rating)}/10</strong></span>`
+        : `<span class="bench-chip">MS —</span>`;
+      benchRowHtml = `<div class="day-bench">${smHtml}${msHtml}</div>`;
+    }
+
     card.innerHTML = `
       <div class="day-card-top">
         <span class="day-name">${formatDayLabel(win.dateKey, state.lang)}</span>
@@ -720,6 +832,7 @@ function renderDailyWindows() {
         <span class="mini-stat">${rightLbl} ${sc.vis}</span>
       </div>
       <div class="day-detail">${detailLine}</div>
+      ${benchRowHtml}
     `;
     card.addEventListener('click', () => {
       state.selectedIdx = win.bestIdx;
