@@ -61,14 +61,14 @@ function findBestDaylightSlot(slots, dateKey, minHour = 5, maxHour = 19) {
   return best;
 }
 
-export function getBenchmarkForHour(benchmarks, siteId, dateKey, localHour) {
+export function getBenchmarkForHour(benchmarks, siteId, dateKey, localHour, maxHourGap = 3) {
   const entry = benchmarks?.sites?.[siteId];
   if (!entry) return null;
 
   const sm = entry.swellmap;
   const ms = entry.metservice;
-  const smSlot = sm?.ok ? findNearestSlot(sm.slots, dateKey, localHour, 3) : null;
-  const msSlot = ms?.ok ? findNearestSlot(ms.slots, dateKey, localHour, 3) : null;
+  const smSlot = sm?.ok ? findNearestSlot(sm.slots, dateKey, localHour, maxHourGap) : null;
+  const msSlot = ms?.ok ? findNearestSlot(ms.slots, dateKey, localHour, maxHourGap) : null;
 
   if (!smSlot && !msSlot) return null;
 

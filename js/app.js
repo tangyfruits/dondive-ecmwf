@@ -68,6 +68,7 @@ const state = {
   benchmarks: null,
   selectedIdx: 0,
   chartMode: 'scores',
+  scheduleStep: '3h', // '3h' | '1h'
   tuning: loadTuning(),
 };
 
@@ -79,6 +80,7 @@ const chart = new TimelineChart($('timeline-canvas'), {
     state.selectedIdx = idx;
     chart.setSelectedIndex(idx);
     renderHero();
+    renderDaySchedule();
     renderPlainChecklist();
     renderInspector();
     highlightActiveDayCard();
@@ -213,6 +215,9 @@ function applyModeAndLanguage({ syncUrl = false, reloadSite = false } = {}) {
 
   $('windows-heading').textContent = isFish ? t('windowsHeadingFish') : t('windowsHeading');
   $('windows-sub').textContent = isFish ? t('windowsSubFish') : t('windowsSub');
+  $('schedule-sub').textContent = t('scheduleSub');
+  $('step-3h-btn').textContent = t('step3h');
+  $('step-1h-btn').textContent = t('step1h');
   $('jump-now-btn').textContent = t('jumpNow');
 
   $('timeline-heading').textContent = isFish ? t('timelineHeadingFish') : t('timelineHeading');
@@ -230,7 +235,7 @@ function applyModeAndLanguage({ syncUrl = false, reloadSite = false } = {}) {
   } else if (!isFish && state.chartMode === 'tide') {
     state.chartMode = 'rain';
   }
-  document.querySelectorAll('.chart-tab').forEach(b => {
+  document.querySelectorAll('.chart-tab[data-mode]').forEach(b => {
     const active = b.dataset.mode === state.chartMode;
     b.classList.toggle('active', active);
     b.setAttribute('aria-selected', String(active));
@@ -281,6 +286,7 @@ function applyModeAndLanguage({ syncUrl = false, reloadSite = false } = {}) {
     updateStatusBadge();
     renderHero();
     renderDailyWindows();
+    renderDaySchedule();
     renderPlainChecklist();
     renderChartLegend();
     renderInspector();
@@ -413,6 +419,7 @@ function recomputeAndRender({ resetSelection = false } = {}) {
 
   renderHero();
   renderDailyWindows();
+  renderDaySchedule();
   renderPlainChecklist();
   renderChartLegend();
   chart.setData(state.scoredDataset, state.selectedIdx);
@@ -838,6 +845,7 @@ function renderDailyWindows() {
       state.selectedIdx = win.bestIdx;
       chart.setSelectedIndex(win.bestIdx);
       renderHero();
+      renderDaySchedule();
       renderPlainChecklist();
       renderInspector();
       highlightActiveDayCard();
@@ -854,6 +862,125 @@ function highlightActiveDayCard() {
   $('windows-strip').querySelectorAll('.day-card').forEach(el => {
     el.classList.toggle('active', el.dataset.dateKey === activeDate);
   });
+}
+
+/* ─── Selected-Day 3-Hourly / Hourly Schedule ────────────────────────────── */
+function renderDaySchedule() {
+  const panel = $('day-schedule-panel');
+  const strip = $('schedule-strip');
+  const ds = state.scoredDataset;
+  if (!panel || !strip || !ds) return;
+
+  const activeHour = ds.scoredHours[state.selectedIdx] || ds.scoredHours[ds.nowIdx];
+  if (!activeHour || !activeHour.scores) {
+    panel.classList.add('hidden');
+    return;
+  }
+
+  const targetDate = activeHour.dateKey;
+  const isZh = state.lang === 'zh';
+  const isFish = ds.site.activity === 'fishing';
+  const isHourly = state.scheduleStep === '1h';
+
+  $('schedule-heading').textContent = `${t('scheduleHeading')} — ${formatShortDate(targetDate, state.lang)}`;
+  strip.classList.toggle('is-hourly', isHourly);
+
+  // Collect slots for the selected day
+  const slots = [];
+  ds.scoredHours.forEach((h, idx) => {
+    if (!h.scores || h.dateKey !== targetDate) return;
+    if (isHourly) {
+      if (h.localHour >= 5 && h.localHour <= 20) slots.push({ h, idx });
+    } else {
+      if ([6, 9, 12, 15, 18, 21].includes(h.localHour)) slots.push({ h, idx });
+    }
+  });
+
+  if (slots.length === 0) {
+    panel.classList.add('hidden');
+    return;
+  }
+
+  panel.classList.remove('hidden');
+  strip.innerHTML = '';
+
+  const activeLocalHour = activeHour.localHour;
+  // In 3h mode, highlight the slot closest to the currently selected hour
+  let closestSlotIdx = slots[0].idx;
+  let closestGap = Infinity;
+  for (const s of slots) {
+    const gap = Math.abs(s.h.localHour - activeLocalHour);
+    if (gap < closestGap) {
+      closestGap = gap;
+      closestSlotIdx = s.idx;
+    }
+  }
+
+  for (const { h, idx } of slots) {
+    const sc = h.scores;
+    const vInfo = verdictInfo(sc.overall, state.lang, isFish ? 'fishing' : 'diving');
+    const isSelected = isHourly ? idx === state.selectedIdx : idx === closestSlotIdx;
+    const isNow = idx === ds.nowIdx;
+
+    const windKt = Math.round(h.windSpeedKt ?? 0);
+    const gustKt = Math.round(h.windGustKt ?? windKt);
+    const waveM = Math.max(h.ecmwfWaveHeight ?? 0, h.mfwamWaveHeight ?? 0, h.waveHeight ?? 0);
+    const curKt = h.currentSpeedKt ?? 0;
+
+    // Exact match on 3h cadence; ±1h nearest in hourly view (prefixed with ~ if adjacent)
+    const bm = getBenchmarkForHour(state.benchmarks, ds.site.id, h.dateKey, h.localHour, isHourly ? 1 : 0);
+    let benchHtml = '';
+    if (bm && (bm.swellmap || bm.metservice)) {
+      const smPrefix = bm.swellmap && bm.swellmap.hour !== h.localHour ? '~' : '';
+      const msPrefix = bm.metservice && bm.metservice.hour !== h.localHour ? '~' : '';
+      const smHtml = bm.swellmap
+        ? `<span class="bench-chip">SM <strong style="color:${ratingColor10(bm.swellmap.rating)}">${smPrefix}${formatRating10(bm.swellmap.rating)}</strong></span>`
+        : `<span class="bench-chip">SM —</span>`;
+      const msHtml = bm.metservice
+        ? `<span class="bench-chip">MS <strong style="color:${ratingColor10(bm.metservice.rating)}">${msPrefix}${formatRating10(bm.metservice.rating)}/10</strong></span>`
+        : `<span class="bench-chip">MS —</span>`;
+      benchHtml = `<div class="slot-benchmarks">${smHtml}${msHtml}</div>`;
+    } else if (state.benchmarks?.sites?.[ds.site.id]) {
+      benchHtml = `<div class="slot-benchmarks"><span class="bench-chip">SM —</span><span class="bench-chip">MS —</span></div>`;
+    }
+
+    let condLine;
+    if (isFish) {
+      condLine = isZh
+        ? `${compassLabel(h.windDir, 'zh')}风 ${windKt}节 · ${waveM.toFixed(1)}米浪<br>水流 ${curKt.toFixed(1)}节 · ${plainTideZh(h.tideState)}`
+        : `${windKt}g${gustKt}kt ${bearingToCompass(h.windDir)} · ${waveM.toFixed(1)}m sea<br>${curKt.toFixed(1)}kt · ${plainTideEn(h.tideState)}`;
+    } else {
+      condLine = isZh
+        ? `${compassLabel(h.windDir, 'zh')}风 ${windKt}节 · ${waveM.toFixed(1)}米浪<br>能见度 ${plainVisLabelZh(sc.vis).compact}`
+        : `${windKt}kt ${bearingToCompass(h.windDir)} · ${waveM.toFixed(1)}m<br>Calm ${sc.calm} · Vis ${sc.visEst.band}`;
+    }
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `slot-card${isSelected ? ' active' : ''}`;
+    btn.innerHTML = `
+      <div class="slot-top">
+        <span class="slot-time">${pad2(h.localHour)}:00</span>
+        ${isNow ? `<span class="slot-now-tag">${escapeHtml(t('nowTag'))}</span>` : ''}
+      </div>
+      <div class="slot-main-score">
+        <span class="slot-score-num" style="color:${vInfo.color}">${sc.overall}</span>
+        <span class="slot-score-lbl" style="color:${vInfo.color}">${escapeHtml(vInfo.short)}</span>
+      </div>
+      <div class="slot-conds">${condLine}</div>
+      ${benchHtml}
+    `;
+    btn.addEventListener('click', () => {
+      state.selectedIdx = idx;
+      chart.setSelectedIndex(idx);
+      renderHero();
+      renderDaySchedule();
+      renderPlainChecklist();
+      renderInspector();
+      highlightActiveDayCard();
+    });
+    strip.appendChild(btn);
+  }
 }
 
 /* ─── Chart Legend & Mode Switching ──────────────────────────────────────── */
@@ -1145,14 +1272,28 @@ $('jump-now-btn').addEventListener('click', () => {
   state.selectedIdx = state.scoredDataset.nowIdx;
   chart.setSelectedIndex(state.selectedIdx);
   renderHero();
+  renderDaySchedule();
   renderPlainChecklist();
   renderInspector();
   highlightActiveDayCard();
 });
 
-document.querySelectorAll('.chart-tab').forEach(btn => {
+document.querySelectorAll('.chart-tab[data-step]').forEach(btn => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('.chart-tab').forEach(b => {
+    document.querySelectorAll('.chart-tab[data-step]').forEach(b => {
+      b.classList.remove('active');
+      b.setAttribute('aria-selected', 'false');
+    });
+    btn.classList.add('active');
+    btn.setAttribute('aria-selected', 'true');
+    state.scheduleStep = btn.dataset.step;
+    renderDaySchedule();
+  });
+});
+
+document.querySelectorAll('.chart-tab[data-mode]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.chart-tab[data-mode]').forEach(b => {
       b.classList.remove('active');
       b.setAttribute('aria-selected', 'false');
     });

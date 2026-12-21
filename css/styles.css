@@ -579,6 +579,109 @@ body {
   font-weight: 700;
 }
 
+/* ─── Selected-Day 3-Hourly / Hourly Breakdown ───────────────────────────── */
+.schedule-strip {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(150px, 1fr));
+  gap: 0.6rem;
+  overflow-x: auto;
+  padding-bottom: 0.2rem;
+}
+
+.schedule-strip.is-hourly {
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+}
+
+.slot-card {
+  background: rgba(8, 19, 30, 0.78);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 0.68rem 0.75rem;
+  cursor: pointer;
+  text-align: left;
+  color: inherit;
+  font-family: inherit;
+  display: flex;
+  flex-direction: column;
+  gap: 0.34rem;
+  transition: border-color 0.15s, background 0.15s, transform 0.12s;
+}
+
+.slot-card:hover {
+  border-color: rgba(56, 189, 248, 0.42);
+  background: rgba(13, 29, 44, 0.9);
+  transform: translateY(-1px);
+}
+
+.slot-card.active {
+  border-color: var(--accent);
+  background: rgba(14, 38, 58, 0.92);
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.28);
+}
+
+.slot-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+}
+
+.slot-time {
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.slot-now-tag {
+  font-size: 0.64rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 0.08rem 0.36rem;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.18);
+  color: var(--accent);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.slot-main-score {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.slot-score-num {
+  font-family: var(--font-mono);
+  font-size: 1.24rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.slot-score-lbl {
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.slot-conds {
+  font-size: 0.72rem;
+  color: var(--text-soft);
+  line-height: 1.35;
+}
+
+.slot-benchmarks {
+  margin-top: auto;
+  padding-top: 0.34rem;
+  border-top: 1px dashed rgba(148, 176, 202, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  font-family: var(--font-mono);
+  font-size: 0.71rem;
+  color: var(--text-muted);
+}
+
 /* ─── Directional Compass Column ─────────────────────────────────────────── */
 .compass-wrap {
   display: flex;
