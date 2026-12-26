@@ -790,7 +790,7 @@ function renderDailyWindows() {
   for (const win of ds.dailyWindows) {
     const bh = win.bestHour;
     const sc = bh.scores;
-    const dayScore = isFish && win.windowScore !== undefined ? win.windowScore : sc.overall;
+    const dayScore = win.windowScore !== undefined ? win.windowScore : sc.overall;
     const vInfo = verdictInfo(dayScore, state.lang, isFish ? 'fishing' : 'diving');
     const card = document.createElement('button');
     card.type = 'button';

@@ -23,9 +23,9 @@ export const SITES = [
     marineLat: -41.380,
     marineLon: 174.848,
     exposureBearing: 205,      // Faces SSW into Cook Strait / harbour approach
-    exposureHalfAngle: 68,     // Exposed ~137°–273° (S/SW/W); sheltered in NNE/NE/E off the hills
-    minSwellDiffraction: 0.25, // Cook Strait & southerly swell wraps tightly around the headland
-    minWindShelter: 0.30,      // NE/E offshore shelter; note NW funnels down the harbour channel
+    exposureHalfAngle: 72,     // Exposed ~133°–277° (S/SW/W); partial shelter in light NE/E
+    minSwellDiffraction: 0.45, // Cook Strait & southerly swell wraps tightly around the headland
+    minWindShelter: 0.48,      // Partial NE/E lee; NW funnels straight down the harbour channel
     runoffHalfLifeHours: 42,   // Direct Wellington Harbour (Hutt) & Wainuiomata runoff influence
     swellStirHalfLifeHours: 26,
     rainSensitivityMm: 34,     // Calibrated for mountain+valley gauge totals
@@ -58,9 +58,9 @@ export const SITES = [
     marineLat: -41.375,
     marineLon: 174.785,
     exposureBearing: 185,      // Faces S / SSW into Cook Strait
-    exposureHalfAngle: 62,     // Exposed ~123°–247°; sheltered in N/NW/NE
-    minSwellDiffraction: 0.22, // Wrapping swell still contributes slightly
-    minWindShelter: 0.28,      // Offshore northerly flattens surface chop
+    exposureHalfAngle: 68,     // Exposed ~117°–253°; partial lee in light N/NW/NE
+    minSwellDiffraction: 0.42, // Wrapping Cook Strait swell still surges inside the island
+    minWindShelter: 0.45,      // Offshore northerly reduces shore chop, though strong N still gusts
     runoffHalfLifeHours: 36,   // Cook Strait flushes moderately fast
     swellStirHalfLifeHours: 24,
     rainSensitivityMm: 36,     // Decayed catchment rain (mm) causing major visibility drop
@@ -91,9 +91,9 @@ export const SITES = [
     marineLat: -41.360,
     marineLon: 174.854,
     exposureBearing: 165,      // Faces SSE across harbour mouth
-    exposureHalfAngle: 60,     // Exposed ~105°–225°; sheltered in NW/NNW
-    minSwellDiffraction: 0.24,
-    minWindShelter: 0.30,
+    exposureHalfAngle: 66,     // Exposed ~99°–231°; partial lee in light NW/NNW
+    minSwellDiffraction: 0.44,
+    minWindShelter: 0.48,
     runoffHalfLifeHours: 42,   // Direct harbour outflow channel
     swellStirHalfLifeHours: 26,
     rainSensitivityMm: 32,     // Very sensitive to Hutt River plume
@@ -126,9 +126,9 @@ export const SITES = [
     marineLat: -41.540,
     marineLon: 175.535,
     exposureBearing: 125,      // Faces SE / ESE into Pacific
-    exposureHalfAngle: 70,     // Exposed ~055°–195°; offshore in W/NW
-    minSwellDiffraction: 0.26,
-    minWindShelter: 0.25,
+    exposureHalfAngle: 75,     // Exposed ~050°–200°; partial lee in light W/NW
+    minSwellDiffraction: 0.45,
+    minWindShelter: 0.45,
     runoffHalfLifeHours: 54,   // Awhea silt lingers longer on eastern coast
     swellStirHalfLifeHours: 28,
     rainSensitivityMm: 32,
@@ -157,9 +157,9 @@ export const SITES = [
     marineLat: -41.215,
     marineLon: 174.655,
     exposureBearing: 295,      // Faces WNW into Cook Strait / Tasman
-    exposureHalfAngle: 62,     // Exposed ~233°–357°; sheltered in S/SE/E
-    minSwellDiffraction: 0.20,
-    minWindShelter: 0.26,
+    exposureHalfAngle: 75,     // Exposed ~220°–010°; partial inshore lee in light S/SE/E
+    minSwellDiffraction: 0.48, // Cook Strait swell & tidal waves wrap around Ohau Point / Boom Rock
+    minWindShelter: 0.50,      // Partial lee in light SE, but 15+ kt southerlies gust heavily off the hills
     runoffHalfLifeHours: 30,   // Fast Cook Strait tidal exchange
     swellStirHalfLifeHours: 22,
     rainSensitivityMm: 42,
@@ -172,7 +172,7 @@ export const SITES = [
       { site: 'Kaiwharawhara Stream at Karori Reservoir', label: 'Karori Reservoir (West Hills)', weight: 1.00 },
     ],
     gwrcFlowGauges: [],
-    notes: 'Opposite aspect to the South Coast — often diveable in SE/S winds when Pencarrow and Taputeranga are blown out. Watch Cook Strait tidal currents.',
+    notes: 'Opposite aspect to the South Coast — often diveable in light SE/S winds when Pencarrow and Taputeranga are blown out, but watch strong Cook Strait tidal rips (>1.5 kt) and gusty wrapping winds.',
     swellmapUrl: 'https://www.swellmap.com/boat-forecasts/new-zealand/on-demand?lon=174.660&lat=-41.215&dataset=ECMWF',
     metserviceUrl: 'https://www.metservice.com/marine/regions/kapiti-wellington/boating/locations/makara',
     webcamGroup: 'gw',

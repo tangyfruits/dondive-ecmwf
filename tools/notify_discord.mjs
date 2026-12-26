@@ -120,7 +120,7 @@ async function evaluateGroup(sites, mode, opts, benchmarks) {
       for (const dw of upcoming) {
         const h = dw.bestHour;
         const sc = h.scores;
-        const score = mode === 'fishing' && dw.windowScore !== undefined ? dw.windowScore : sc.overall;
+        const score = dw.windowScore !== undefined ? dw.windowScore : sc.overall;
         const seaM = Math.max(h.ecmwfWaveHeight ?? 0, h.mfwamWaveHeight ?? 0, h.waveHeight ?? 0);
         const slot = dw.windowStart === dw.windowEnd
           ? `${pad2(dw.windowStart)}:00`

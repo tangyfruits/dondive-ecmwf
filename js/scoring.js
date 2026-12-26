@@ -182,29 +182,36 @@ export function scoreDataset(dataset, tuning = DEFAULT_TUNING) {
       };
     }
 
-    // ── CALMNESS (ANTI-CHOP & LOW SURGE) SUB-SCORE ─────────────────────────
+    // ── CALMNESS (ANTI-CHOP, LOW SURGE & SAFE DRIFT) SUB-SCORE ─────────────
+    const windScale  = clamp((tuning.maxComfortWindKt ?? DEFAULT_TUNING.maxComfortWindKt) / DEFAULT_TUNING.maxComfortWindKt, 0.65, 1.6);
+    const swellScale = clamp((tuning.maxComfortSwellM ?? DEFAULT_TUNING.maxComfortSwellM) / DEFAULT_TUNING.maxComfortSwellM, 0.65, 1.6);
+
     const windKt = h.windSpeedKt ?? 0;
     const gustKt = h.windGustKt ?? windKt;
-    const effWindKt = (windKt * 0.72 + gustKt * 0.28) * windExp;
+    const gustExcess = Math.max(0, gustKt - windKt * 1.25);
+    const effWindKt = (windKt * 0.72 + gustKt * 0.28 + gustExcess * 0.18) * windExp;
+    const effGustKt = gustKt * windExp;
 
-    // Wind chop penalty (0..45 pts)
-    const windRatio = effWindKt / Math.max(6, tuning.maxComfortWindKt);
-    const windChopPenalty = clamp(Math.pow(windRatio, 1.55) * 30, 0, 48);
+    // Wind chop penalty (0..62 pts)
+    const windChopPenalty = clamp(Math.pow(effWindKt / (11.5 * windScale), 1.65) * 38, 0, 62);
 
-    // Short-period wind-wave & steepness penalty (0..35 pts)
+    // Combined total sea height & short-period wind-wave chop (avoid double-counting)
+    const totalSeaM = Math.max(h.ecmwfWaveHeight ?? 0, h.mfwamWaveHeight ?? 0, h.waveHeight ?? 0);
+    const effSeaM = totalSeaM * Math.max(swellExp, site.minSwellDiffraction ?? 0.45);
     const wwH = (h.windWaveHeight ?? 0) * windWaveExp;
     const wwT = h.windWavePeriod ?? 4.5;
     const steep = waveSteepness(wwH, wwT);
-    const windWavePenalty = clamp(wwH * 18 + Math.max(0, (steep - 0.015) * 320), 0, 36);
+    const windWavePenalty = clamp(Math.max(0, wwH - 0.20) * 22 + Math.max(0, (steep - 0.015) * 320), 0, 44);
 
-    // Swell & underwater surge penalty (0..45 pts)
-    const ecmwfTotalEff = (h.waveHeight ?? 0) * Math.max(swellExp, 0.45);
-    const surgeH = Math.max(effSwellH, ecmwfTotalEff * 0.75);
+    // Swell & underwater reef surge penalty (0..52 pts)
+    const surgeH = Math.max(effSwellH, effSeaM * 0.85);
     const periodMultiplier = rawSwellT >= 11 ? 1 + (rawSwellT - 10) * 0.06 : 1.0;
-    const swellRatio = (surgeH * periodMultiplier) / Math.max(0.6, tuning.maxComfortSwellM);
-    const swellSurgePenalty = clamp(Math.pow(swellRatio, 1.6) * 30, 0, 46);
+    const swellRatio = Math.max(0, surgeH * periodMultiplier - 0.20) / Math.max(0.6, 1.10 * swellScale);
+    const swellSurgePenalty = clamp(Math.pow(swellRatio, 1.55) * 34, 0, 52);
 
-    // Ocean current drift + wind/wave-against-current stacking penalty (0..22 pts)
+    const combinedWavePenalty = Math.max(swellSurgePenalty, windWavePenalty) + Math.min(swellSurgePenalty, windWavePenalty) * 0.35;
+
+    // Ocean current drift + wind/wave-against-current stacking penalty (0..45 pts)
     const curKt = h.currentSpeedKt ?? 0;
     let opposingFactor = 0;
     if (h.currentDir !== null && h.waveDir !== null) {
@@ -214,19 +221,68 @@ export function scoreDataset(dataset, tuning = DEFAULT_TUNING) {
         opposingFactor = (oppAngle - 110) / 70; // 0..1
       }
     }
-    const driftPenalty = clamp(Math.max(0, curKt - 0.5) * 10, 0, 14);
+    const driftPenalty = clamp(Math.pow(Math.max(0, curKt - 0.35) / 1.15, 1.45) * 26, 0, 42);
     const waveCurrentConflictPenalty = clamp(
-      opposingFactor * curKt * Math.max(0.3, h.waveHeight ?? 0.5) * 8,
+      opposingFactor * curKt * Math.max(0.4, totalSeaM) * 11,
       0,
-      14
+      20
     );
-    const currentPenalty = clamp(driftPenalty + waveCurrentConflictPenalty, 0, 22);
+    const currentPenalty = clamp(driftPenalty + waveCurrentConflictPenalty, 0, 48);
 
-    const calmScore = clamp(
-      Math.round(100 - (windChopPenalty + windWavePenalty + swellSurgePenalty + currentPenalty)),
+    let calmScore = clamp(
+      Math.round(100 - (windChopPenalty + combinedWavePenalty + currentPenalty)),
       0,
       100
     );
+
+    // Realistic Wellington / Cook Strait diving safety ceilings:
+    // Ensures high wind/gusts (even offshore), big total sea, or ripping tidal
+    // currents (>1.4 kt) can never read "Good" or "Epic".
+    let calmCap = 100;
+
+    // Exposed wind & gust caps
+    if (effWindKt >= 18 * windScale || effGustKt >= 25 * windScale) {
+      calmCap = Math.min(calmCap, 18);
+    } else if (effWindKt >= 14 * windScale || effGustKt >= 20 * windScale) {
+      calmCap = Math.min(calmCap, 32);
+    } else if (effWindKt >= 11 * windScale || effGustKt >= 16 * windScale) {
+      calmCap = Math.min(calmCap, 48);
+    } else if (effWindKt >= 8.5 * windScale) {
+      calmCap = Math.min(calmCap, 64);
+    }
+
+    // Raw wind/gust safety cap even in offshore lee (katabatic gusts & wrapping chop)
+    if (windKt >= 22 * windScale || gustKt >= 30 * windScale) {
+      calmCap = Math.min(calmCap, 28);
+    } else if (windKt >= 17 * windScale || gustKt >= 24 * windScale) {
+      calmCap = Math.min(calmCap, 42);
+    } else if (windKt >= 14 * windScale || gustKt >= 20 * windScale) {
+      calmCap = Math.min(calmCap, 54);
+    }
+
+    // Combined exposed sea / short chop caps
+    if (effSeaM >= 1.8 * swellScale || wwH >= 1.2 * swellScale) {
+      calmCap = Math.min(calmCap, 22);
+    } else if (effSeaM >= 1.35 * swellScale || wwH >= 0.90 * swellScale) {
+      calmCap = Math.min(calmCap, 38);
+    } else if (effSeaM >= 1.00 * swellScale || wwH >= 0.65 * swellScale) {
+      calmCap = Math.min(calmCap, 54);
+    } else if (effSeaM >= 0.75 * swellScale) {
+      calmCap = Math.min(calmCap, 72);
+    }
+
+    // Strong tidal current caps (shore/reef divers cannot safely swim against 1.5–4 kt rips)
+    if (curKt >= 2.0) {
+      calmCap = Math.min(calmCap, 20);
+    } else if (curKt >= 1.4) {
+      calmCap = Math.min(calmCap, 36);
+    } else if (curKt >= 1.0) {
+      calmCap = Math.min(calmCap, 52);
+    } else if (curKt >= 0.7) {
+      calmCap = Math.min(calmCap, 68);
+    }
+
+    calmScore = Math.min(calmScore, calmCap);
 
     // ── VISIBILITY SUB-SCORE (LAGGED RAIN + GWRC RIVER PULSE + SWELL STIR) ──
     // Catchment rain runoff penalty (0..62 pts)
@@ -276,14 +332,16 @@ export function scoreDataset(dataset, tuning = DEFAULT_TUNING) {
       100
     );
 
-    // ── OVERALL DIVE SCORE (BOTTLENECK-AWARE) ──────────────────────────────
+    // ── OVERALL DIVE SCORE (SAFETY-FIRST BOTTLENECK-GATED) ─────────────────
     const weightedMean = calmScore * tuning.calmVsVisBias + visScore * (1 - tuning.calmVsVisBias);
     const bottleneck = Math.min(calmScore, visScore);
-    const overall = clamp(
-      Math.round(bottleneck * tuning.bottleneckStrength + weightedMean * (1 - tuning.bottleneckStrength)),
-      0,
-      100
+    let overall = Math.round(
+      bottleneck * tuning.bottleneckStrength + weightedMean * (1 - tuning.bottleneckStrength)
     );
+    // Clear blue visibility can never rescue unsafe chop, wind, or ripping current
+    overall = Math.min(overall, calmScore + (calmScore < 45 ? 2 : 5));
+    overall = Math.min(overall, visScore + (visScore < 45 ? 5 : 10));
+    overall = clamp(overall, 0, 100);
 
     const visEst = estimateVisibilityMeters(visScore);
     const rating = scoreRating(overall);
@@ -364,21 +422,42 @@ export function scoreDataset(dataset, tuning = DEFAULT_TUNING) {
   });
 
   const dailyWindows = [...daysMap.values()].map(d => {
-    let best = d.hours[0];
+    let bestPos = 0;
+    let bestDiveWin = -1;
     let sumOverall = 0, sumCalm = 0, sumVis = 0;
-    for (const item of d.hours) {
-      sumOverall += item.hour.scores.overall;
+    for (let i = 0; i < d.hours.length; i++) {
+      const item = d.hours[i];
+      const cur = item.hour.scores.overall;
+      sumOverall += cur;
       sumCalm    += item.hour.scores.calm;
       sumVis     += item.hour.scores.vis;
-      if (item.hour.scores.overall > best.hour.scores.overall) {
-        best = item;
+
+      // Require a realistic 2-hour dive window (entry + dive + exit)
+      const prev = i > 0 ? d.hours[i - 1].hour.scores.overall : null;
+      const next = i + 1 < d.hours.length ? d.hours[i + 1].hour.scores.overall : null;
+      let neighbor = cur;
+      if (prev !== null && next !== null) neighbor = Math.max(prev, next);
+      else if (prev !== null) neighbor = prev;
+      else if (next !== null) neighbor = next;
+
+      const wMin = Math.min(cur, neighbor);
+      const wAvg = (cur + neighbor) / 2;
+      const diveWin = Math.min(wMin + 8, Math.round(wMin * 0.60 + wAvg * 0.40));
+
+      if (
+        diveWin > bestDiveWin ||
+        (diveWin === bestDiveWin && cur > d.hours[bestPos].hour.scores.overall)
+      ) {
+        bestDiveWin = diveWin;
+        bestPos = i;
       }
     }
+
+    const best = d.hours[bestPos];
     const n = d.hours.length || 1;
-    // Find contiguous "good window" around best hour (within 8 pts of peak, >= 55)
-    const threshold = Math.max(55, best.hour.scores.overall - 8);
-    const peakPos = d.hours.indexOf(best);
-    let startPos = peakPos, endPos = peakPos;
+    // Find contiguous "good window" around best hour (within 8 pts of peak, >= 50)
+    const threshold = Math.max(50, bestDiveWin - 8);
+    let startPos = bestPos, endPos = bestPos;
     while (startPos > 0 && d.hours[startPos - 1].hour.scores.overall >= threshold) startPos--;
     while (endPos < d.hours.length - 1 && d.hours[endPos + 1].hour.scores.overall >= threshold) endPos++;
 
@@ -386,6 +465,7 @@ export function scoreDataset(dataset, tuning = DEFAULT_TUNING) {
       dateKey: d.dateKey,
       bestIdx: best.idx,
       bestHour: best.hour,
+      windowScore: clamp(bestDiveWin, 0, 100),
       windowStart: d.hours[startPos].hour.localHour,
       windowEnd: d.hours[endPos].hour.localHour,
       avgOverall: Math.round(sumOverall / n),
@@ -448,9 +528,9 @@ function buildVerdictSummary(h, site, ctx) {
 function scoreFishingDataset(dataset, tuning = DEFAULT_TUNING) {
   const { site, hours } = dataset;
   const maxCurKt = site.maxFishingCurrentKt || 1.7;
-  // Scale MetService-calibrated baseline smoothly with Model Lab sliders (defaults: 14 kt, 1.5 m)
-  const windScale  = clamp((tuning.maxComfortWindKt ?? 14) / 14, 0.7, 1.6);
-  const swellScale = clamp((tuning.maxComfortSwellM ?? 1.5) / 1.5, 0.7, 1.6);
+  // Scale MetService-calibrated baseline smoothly with Model Lab sliders (default scale = 1.0)
+  const windScale  = clamp((tuning.maxComfortWindKt ?? DEFAULT_TUNING.maxComfortWindKt) / DEFAULT_TUNING.maxComfortWindKt, 0.65, 1.6);
+  const swellScale = clamp((tuning.maxComfortSwellM ?? DEFAULT_TUNING.maxComfortSwellM) / DEFAULT_TUNING.maxComfortSwellM, 0.65, 1.6);
 
   const scoredHours = hours.map((h, idx) => {
     // 6-hour barometric pressure trend (hPa)

@@ -28,56 +28,67 @@ function toNum(v) {
 }
 
 async function fetchAtmosphericBatch(site) {
-  const isFishing = site.activity === 'fishing';
-  const points = [
-    {
-      lat: isFishing ? (site.marineLat ?? site.siteLat) : site.siteLat,
-      lon: isFishing ? (site.marineLon ?? site.siteLon) : site.siteLon,
-      label: 'site',
-    },
-    ...(site.catchments || []).map(c => ({ lat: c.lat, lon: c.lon, label: c.name })),
-  ];
+  const hourlyFields = [
+    'wind_speed_10m',
+    'wind_direction_10m',
+    'wind_gusts_10m',
+    'precipitation',
+    'rain',
+    'temperature_2m',
+    'cloud_cover',
+    'surface_pressure',
+  ].join(',');
 
-  const lats = points.map(p => p.lat.toFixed(4)).join(',');
-  const lons = points.map(p => p.lon.toFixed(4)).join(',');
-
-  const params = new URLSearchParams({
-    latitude: lats,
-    longitude: lons,
+  // 1. Over-water coastal wind, gusts, pressure & weather (cell_selection=sea)
+  // Prevents coastal hills from applying land surface friction that cuts 10 m
+  // sustained winds in half at Pencarrow, Makara, Taputeranga, Hunter Bank, etc.
+  const siteParams = new URLSearchParams({
+    latitude: (site.marineLat ?? site.siteLat).toFixed(4),
+    longitude: (site.marineLon ?? site.siteLon).toFixed(4),
+    cell_selection: 'sea',
     models: 'ecmwf_ifs',
-    hourly: [
-      'wind_speed_10m',
-      'wind_direction_10m',
-      'wind_gusts_10m',
-      'precipitation',
-      'rain',
-      'temperature_2m',
-      'cloud_cover',
-      'surface_pressure',
-    ].join(','),
+    hourly: hourlyFields,
     wind_speed_unit: 'kn',
     past_days: '14',
     forecast_days: '7',
     timezone: 'Pacific/Auckland',
   });
-  // Open-Meteo defaults to cell_selection=land, which applies terrestrial surface
-  // friction to coastal cells (halving wind at Hunter Bank, Karori Light, Makara).
-  // Use ocean grid cells for boat fishing marks so winds match open Cook Strait.
-  if (isFishing) {
-    params.set('cell_selection', 'sea');
+  const siteUrl = `${FORECAST_BASE}?${siteParams.toString()}`;
+
+  // 2. Inland watershed rainfall (default land cell selection for mountains/valleys)
+  const catchments = site.catchments || [];
+  let catchmentPromise = Promise.resolve([]);
+  if (catchments.length > 0) {
+    const catchParams = new URLSearchParams({
+      latitude: catchments.map(c => c.lat.toFixed(4)).join(','),
+      longitude: catchments.map(c => c.lon.toFixed(4)).join(','),
+      models: 'ecmwf_ifs',
+      hourly: 'precipitation,rain',
+      past_days: '14',
+      forecast_days: '7',
+      timezone: 'Pacific/Auckland',
+    });
+    const catchUrl = `${FORECAST_BASE}?${catchParams.toString()}`;
+    catchmentPromise = fetch(catchUrl, { signal: AbortSignal.timeout(15_000) })
+      .then(async res => {
+        if (!res.ok) throw new Error(`ECMWF catchment rain failed (HTTP ${res.status})`);
+        const raw = await res.json();
+        return Array.isArray(raw) ? raw : [raw];
+      });
   }
 
-  const url = `${FORECAST_BASE}?${params.toString()}`;
-  const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
-  if (!res.ok) {
-    throw new Error(`ECMWF IFS request failed (HTTP ${res.status})`);
+  const [siteRes, catchmentWeathers] = await Promise.all([
+    fetch(siteUrl, { signal: AbortSignal.timeout(15_000) }),
+    catchmentPromise,
+  ]);
+  if (!siteRes.ok) {
+    throw new Error(`ECMWF IFS request failed (HTTP ${siteRes.status})`);
   }
-  const raw = await res.json();
-  const list = Array.isArray(raw) ? raw : [raw];
+  const siteWeather = await siteRes.json();
   return {
-    siteWeather: list[0],
-    catchmentWeathers: list.slice(1),
-    url,
+    siteWeather,
+    catchmentWeathers,
+    url: siteUrl,
   };
 }
 
