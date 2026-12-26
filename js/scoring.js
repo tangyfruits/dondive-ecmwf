@@ -579,46 +579,59 @@ function scoreFishingDataset(dataset, tuning = DEFAULT_TUNING) {
       ? windExp
       : directionalExposure(h.windWaveDir ?? h.windDir, site.exposureBearing, site.exposureHalfAngle, site.minWindShelter);
 
-    // ── 1. BOAT SEA COMFORT & SAFETY (0..100, MetService NZ calibrated) ──
+    // ── 1. BOAT SEA COMFORT & SAFETY (0..100, MetService/SwellMap calibrated) ──
     const windKt = h.windSpeedKt ?? 0;
     const gustKt = h.windGustKt ?? windKt;
     // Extra punch when gusts spike significantly above sustained wind
-    const gustExcess = Math.max(0, gustKt - windKt * 1.25);
-    const effWindKt = (windKt * 0.72 + gustKt * 0.28 + gustExcess * 0.20) * windExp;
+    const gustExcess = Math.max(0, gustKt - windKt * 1.30);
+    const effWindKt = (windKt * 0.74 + gustKt * 0.26 + gustExcess * 0.16) * windExp;
     const effGustKt = gustKt * windExp;
 
-    // Trailer-boat wind penalty: calm <8 kt, marginal 9-11 kt, rough 12-14 kt, bad >=15 kt
-    const windPenalty = clamp(Math.pow(effWindKt / (12.0 * windScale), 1.75) * 40, 0, 82);
+    // Trailer-boat wind penalty: glassy <7 kt (0-12), good 8-10 kt (14-22), marginal 11-13 kt (26-36), bad >=15 kt (48+)
+    const windPenalty = clamp(Math.pow(effWindKt / (13.8 * windScale), 1.80) * 38, 0, 82);
 
-    // Combined total sea height (ECMWF WAM / MFWAM) — prevents split chop+swell from masking a 1.5–2.5 m sea
+    // Combined total sea height (ECMWF WAM / MFWAM) with period-aware boat ride factor:
+    // Boats easily ride smooth 9-12s rolling swell with low chop, while steep 5-7s seas pound hard.
     const totalSeaM = Math.max(h.ecmwfWaveHeight ?? 0, h.mfwamWaveHeight ?? 0, h.waveHeight ?? 0);
+    const effChopM = (h.windWaveHeight ?? 0) * windWaveExp;
+    const seaPeriod = h.ecmwfWavePeriod ?? h.wavePeriod ?? h.swellPeriod ?? 8;
+    const periodRideFactor = (seaPeriod >= 9.0 && effChopM < 0.35)
+      ? 0.78
+      : (seaPeriod <= 6.5 ? 1.14 : 1.0);
+
     const effSeaM = totalSeaM * swellExp;
-    const seaPenalty = clamp(Math.pow(Math.max(0, effSeaM - 0.30) / (1.20 * swellScale), 1.50) * 32, 0, 58);
+    const effBoatSeaM = effSeaM * periodRideFactor;
+    const seaPenalty = clamp(Math.pow(Math.max(0, effBoatSeaM - 0.35) / (1.35 * swellScale), 1.55) * 32, 0, 58);
 
     // Short-period steep chop hammers a boat
-    const effChopM = (h.windWaveHeight ?? 0) * windWaveExp;
     const wwT = h.windWavePeriod ?? 4.5;
     const steep = waveSteepness(effChopM, wwT);
-    const chopPenalty = clamp(Math.max(0, effChopM - 0.35) * 18 + Math.max(0, (steep - 0.016) * 280), 0, 38);
+    const chopPenalty = clamp(Math.max(0, effChopM - 0.35) * 18 + Math.max(0, (steep - 0.016) * 280), 0, 42);
 
     // Avoid double-counting when total sea IS wind-wave chop, while still penalizing both
     const combinedWavePenalty = Math.max(seaPenalty, chopPenalty) + Math.min(seaPenalty, chopPenalty) * 0.35;
 
-    // Cook Strait Rip / Wind-or-Wave Opposing Current steepening
+    // Cook Strait Rip / Wind-or-Wave Opposing Current steepening:
+    // Short wind-waves & active wind steepen sharply against opposing tides; smooth 10s groundswell with
+    // zero chop barely steepens until current is very strong.
     const curKt = h.currentSpeedKt ?? 0;
-    let opposingFactor = 0;
-    if (h.currentDir !== null && (seaDir !== null || h.windDir !== null)) {
-      const refDir = seaDir ?? h.windDir;
-      const waveTowards = (refDir + 180) % 360;
+    const oppForDir = dir => {
+      if (h.currentDir === null || dir === null || dir === undefined) return 0;
+      const waveTowards = (dir + 180) % 360;
       const oppAngle = angleDiff(waveTowards, h.currentDir);
-      if (oppAngle > 105) {
-        opposingFactor = (oppAngle - 105) / 75;
-      }
-    }
+      return oppAngle > 105 ? (oppAngle - 105) / 75 : 0;
+    };
+    const chopOpp  = oppForDir(h.windWaveDir ?? h.windDir);
+    const swellOpp = oppForDir(seaDir ?? h.windDir);
+    const opposingFactor = Math.max(chopOpp, swellOpp);
+    const ripEnergy = Math.max(
+      chopOpp  * Math.max(effChopM * 1.4, Math.max(0, effWindKt - 9) * 0.09),
+      swellOpp * totalSeaM * (seaPeriod <= 7.5 ? 0.75 : 0.26)
+    );
     const ripPenalty = clamp(
-      opposingFactor * curKt * Math.max(0.5, totalSeaM) * 14,
+      Math.max(0, curKt - 0.5) * ripEnergy * 11,
       0,
-      26
+      20
     );
 
     let seaComfort = clamp(
@@ -627,42 +640,45 @@ function scoreFishingDataset(dataset, tuning = DEFAULT_TUNING) {
       100
     );
 
-    // MetService-aligned small-boat safety ceilings:
-    // Ensures >=15 kt wind, >=22 kt gusts, or >=1.7–2.2 m Cook Strait sea can never read "Good".
+    // MetService / SwellMap-aligned small-boat safety ceilings:
+    // Keeps 8-9 kt calm-swell windows in Good (68-74), 10-12 kt in Marginal (50-62), >=14 kt Rough.
     let safetyCap = 100;
-    if (effWindKt >= 20 * windScale || effGustKt >= 28 * windScale) {
+    if (effWindKt >= 22 * windScale || effGustKt >= 30 * windScale) {
       safetyCap = Math.min(safetyCap, 14);
-    } else if (effWindKt >= 15.5 * windScale || effGustKt >= 22 * windScale) {
+    } else if (effWindKt >= 17.5 * windScale || effGustKt >= 25 * windScale) {
       safetyCap = Math.min(safetyCap, 24);
-    } else if (effWindKt >= 13 * windScale || effGustKt >= 19 * windScale) {
-      safetyCap = Math.min(safetyCap, 34);
-    } else if (effWindKt >= 11 * windScale) {
-      safetyCap = Math.min(safetyCap, 44);
-    } else if (effWindKt >= 9 * windScale) {
+    } else if (effWindKt >= 14.5 * windScale || effGustKt >= 21 * windScale) {
+      safetyCap = Math.min(safetyCap, 36);
+    } else if (effWindKt >= 12.5 * windScale || effGustKt >= 18 * windScale) {
+      safetyCap = Math.min(safetyCap, 48);
+    } else if (effWindKt >= 10.5 * windScale) {
       safetyCap = Math.min(safetyCap, 58);
+    } else if (effWindKt >= 9.2 * windScale) {
+      safetyCap = Math.min(safetyCap, 70);
     }
 
-    if (effSeaM >= 2.2 * swellScale || effChopM >= 1.6 * swellScale) {
+    if (effBoatSeaM >= 2.2 * swellScale || effChopM >= 1.6 * swellScale) {
       safetyCap = Math.min(safetyCap, 26);
-    } else if (effSeaM >= 1.7 * swellScale || effChopM >= 1.2 * swellScale) {
-      safetyCap = Math.min(safetyCap, 42);
-    } else if (effSeaM >= 1.35 * swellScale || effChopM >= 0.95 * swellScale) {
-      safetyCap = Math.min(safetyCap, 54);
-    } else if (effSeaM >= 1.00 * swellScale) {
-      safetyCap = Math.min(safetyCap, 64);
+    } else if (effBoatSeaM >= 1.7 * swellScale || effChopM >= 1.2 * swellScale) {
+      safetyCap = Math.min(safetyCap, 44);
+    } else if (effBoatSeaM >= 1.35 * swellScale || effChopM >= 0.95 * swellScale) {
+      safetyCap = Math.min(safetyCap, 58);
+    } else if (effBoatSeaM >= 1.05 * swellScale) {
+      safetyCap = Math.min(safetyCap, 72);
     }
 
     seaComfort = Math.min(seaComfort, safetyCap);
 
     // ── 2. FISHING & DRIFT CONDITIONS (0..100) ────────────────────────────
-    // Bottom-holding drift penalty: strong current + windage make holding bottom hard (esp. 78m deep!)
-    const curOver = Math.max(0, curKt - (maxCurKt * 0.65));
-    const currentDriftPenalty = clamp(Math.pow(curOver / (maxCurKt * 0.55), 1.45) * 26, 0, 48);
-    const windDriftPenalty = clamp(Math.max(0, effWindKt - 8) * 2.2, 0, 32);
+    // Bottom-holding drift penalty: strong Cook Strait current requires heavy sinkers/drift adjustments,
+    // without turning a safe glassy morning into "Rough".
+    const curOver = Math.max(0, curKt - (maxCurKt * 0.75));
+    const currentDriftPenalty = clamp(Math.pow(curOver / (maxCurKt * 0.85), 1.35) * 18, 0, 32);
+    const windDriftPenalty = clamp(Math.max(0, effWindKt - 9) * 1.8, 0, 26);
 
     // Tide movement bonus/penalty: gentle moving tide improves bite; dead slack slight dip
     const tideBonus = (tideState !== 'slack' && curKt >= 0.25 && curKt <= maxCurKt) ? 6 : 0;
-    const slackPenalty = (tideState === 'slack' && curKt < 0.15) ? 6 : 0;
+    const slackPenalty = (tideState === 'slack' && curKt < 0.15) ? 5 : 0;
 
     // Barometric pressure & 6h trend
     let pressurePenalty = 0;
@@ -685,9 +701,11 @@ function scoreFishingDataset(dataset, tuning = DEFAULT_TUNING) {
     );
 
     // ── SAFETY-FIRST OVERALL FISHING SCORE ────────────────────────────────
-    const weighted = seaComfort * 0.72 + fishability * 0.28;
+    // Sea safety dominates overall boating/fishing score; fast drift nudges score down gently
+    // rather than collapsing a glassy boating window into "Rough".
+    const weighted = seaComfort * 0.76 + fishability * 0.24;
     const bottleneck = Math.min(seaComfort, fishability);
-    let overall = Math.round(bottleneck * 0.65 + weighted * 0.35);
+    let overall = Math.round(bottleneck * 0.45 + weighted * 0.55);
     // Never let good tide/barometer pull a rough sea above its safety ceiling
     overall = Math.min(overall, seaComfort + (seaComfort < 45 ? 0 : 4));
     overall = clamp(overall, 0, 100);
